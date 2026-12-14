@@ -1890,6 +1890,37 @@ public protocol ClientProtocol: AnyObject, Sendable {
     func uploadEncryptedMedia(data: Data) async throws  -> EncryptedUpload
     
     /**
+     * A token that differs from `rejected`, for a request the platform
+     * refused with `401`: the one held now if it differs, else what the SDK
+     * holds after an authenticated Matrix request, one at a time with every
+     * other caller of this session. `None`: no newer token; the `401` stands.
+     */
+    func spiralNewerAccessToken(rejected: String) async  -> String?
+    
+    /**
+     * The platform sync of this session. One per session, never for another
+     * account: it reads this client's tokens while the session lives.
+     */
+    func spiralPlatformSync(config: SpiralPlatformConfig, me: String, effects: SpiralPlatformEffects) throws  -> SpiralPlatformSync
+    
+    /**
+     * The bytes of a post's artifact, read with its bound: in place of
+     * `get_media_content` for an artifact. The packed container for a plain
+     * source; for an encrypted one, the ciphertext is counted (it is as long
+     * as the container) and decrypted only within the bound.
+     *
+     * Read through the authenticated download (`/_matrix/client/v1/media/
+     * download`, or MSC3916's unstable path on a server that announces only
+     * that), never the unauthenticated one, within 120 s for the whole call.
+     * The SDK's media cache is neither read nor written: it is keyed by the
+     * URL alone, which anybody can name with bytes of their own. So an
+     * artifact is fetched anew in each app session; the app keeps what it
+     * read in memory, keyed by digest and source. The caller adds no check
+     * of its own on the size: `spiral_post_open` weighs it again.
+     */
+    func spiralPostArtifactFetch(source: MediaSource) async throws  -> Data
+    
+    /**
      * `GET /_matrix/client/v3/presence/{userId}/status`.
      *
      * Synapse answers `403 M_FORBIDDEN` ("You are not allowed to see their
@@ -4705,6 +4736,76 @@ open func uploadEncryptedMedia(data: Data)async throws  -> EncryptedUpload  {
 }
     
     /**
+     * A token that differs from `rejected`, for a request the platform
+     * refused with `401`: the one held now if it differs, else what the SDK
+     * holds after an authenticated Matrix request, one at a time with every
+     * other caller of this session. `None`: no newer token; the `401` stands.
+     */
+open func spiralNewerAccessToken(rejected: String)async  -> String?  {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_client_spiral_newer_access_token(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(rejected)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionString.lift,
+            errorHandler: nil
+            
+        )
+}
+    
+    /**
+     * The platform sync of this session. One per session, never for another
+     * account: it reads this client's tokens while the session lives.
+     */
+open func spiralPlatformSync(config: SpiralPlatformConfig, me: String, effects: SpiralPlatformEffects)throws  -> SpiralPlatformSync  {
+    return try  FfiConverterTypeSpiralPlatformSync_lift(try rustCallWithError(FfiConverterTypeClientError_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_client_spiral_platform_sync(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralPlatformConfig_lower(config),
+        FfiConverterString.lower(me),
+        FfiConverterCallbackInterfaceSpiralPlatformEffects_lower(effects),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The bytes of a post's artifact, read with its bound: in place of
+     * `get_media_content` for an artifact. The packed container for a plain
+     * source; for an encrypted one, the ciphertext is counted (it is as long
+     * as the container) and decrypted only within the bound.
+     *
+     * Read through the authenticated download (`/_matrix/client/v1/media/
+     * download`, or MSC3916's unstable path on a server that announces only
+     * that), never the unauthenticated one, within 120 s for the whole call.
+     * The SDK's media cache is neither read nor written: it is keyed by the
+     * URL alone, which anybody can name with bytes of their own. So an
+     * artifact is fetched anew in each app session; the app keeps what it
+     * read in memory, keyed by digest and source. The caller adds no check
+     * of its own on the size: `spiral_post_open` weighs it again.
+     */
+open func spiralPostArtifactFetch(source: MediaSource)async throws  -> Data  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_client_spiral_post_artifact_fetch(
+                        self.uniffiCloneHandle(),FfiConverterTypeMediaSource_lower(source)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSpiralArtifactFetchError_lift
+        )
+}
+    
+    /**
      * `GET /_matrix/client/v3/presence/{userId}/status`.
      *
      * Synapse answers `403 M_FORBIDDEN` ("You are not allowed to see their
@@ -5046,6 +5147,21 @@ public protocol ClientBuilderProtocol: AnyObject, Sendable {
     func sessionPaths(dataPath: String, cachePath: String)  -> ClientBuilder
     
     func setSessionDelegate(sessionDelegate: ClientSessionDelegate)  -> ClientBuilder
+    
+    /**
+     * Never notify about events of these types: wherever the SDK computes
+     * push actions (sync, decryption, back-pagination, the notification
+     * client), they get none, whatever push rule matches them. They then
+     * count as neither a notification nor a mention, and
+     * `NotificationClient` reports them as filtered out.
+     *
+     * Compared exactly with the event's `type`, after decryption, for
+     * message-like and state events alike. Timelines, the latest event and
+     * unread message counts don't change. Set it on every client builder,
+     * the sign-in one and the notification extension's included. Empty by
+     * default. See `docs/silent-event-types.md` in this crate.
+     */
+    func silentEventTypes(eventTypes: [String])  -> ClientBuilder
     
     func slidingSyncVersionBuilder(versionBuilder: SlidingSyncVersionBuilder)  -> ClientBuilder
     
@@ -5512,6 +5628,29 @@ open func setSessionDelegate(sessionDelegate: ClientSessionDelegate) -> ClientBu
     uniffi_matrix_sdk_ffi_fn_method_clientbuilder_set_session_delegate(
             self.uniffiCloneHandle(),
         FfiConverterCallbackInterfaceClientSessionDelegate_lower(sessionDelegate),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Never notify about events of these types: wherever the SDK computes
+     * push actions (sync, decryption, back-pagination, the notification
+     * client), they get none, whatever push rule matches them. They then
+     * count as neither a notification nor a mention, and
+     * `NotificationClient` reports them as filtered out.
+     *
+     * Compared exactly with the event's `type`, after decryption, for
+     * message-like and state events alike. Timelines, the latest event and
+     * unread message counts don't change. Set it on every client builder,
+     * the sign-in one and the notification extension's included. Empty by
+     * default. See `docs/silent-event-types.md` in this crate.
+     */
+open func silentEventTypes(eventTypes: [String]) -> ClientBuilder  {
+    return try!  FfiConverterTypeClientBuilder_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_clientbuilder_silent_event_types(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(eventTypes),uniffiCallStatus
     )
 })
 }
@@ -9198,6 +9337,22 @@ public protocol MatrixRtcSessionProtocol: AnyObject, Sendable {
      *
      * Calling this twice is a no-op, so a retry cannot produce a duplicate
      * membership.
+     *
+     * The SDK bounds the join itself: a ring's member read at 10 s, the
+     * start of the ring at 20 s from the join's start, the ring request at
+     * 8 s, and the waits for the delayed leave's staging (4 s) and the
+     * first key round (3 s), which carry on in the background. A failed join
+     * answers within 33 s (25 s when it failed before ringing), a
+     * successful one within 35 s. Nothing is published or rung after it
+     * has answered, after a [`Self::leave`] while it joined, or after this
+     * future was cancelled; what it may have published is withdrawn. A
+     * caller that keeps its own bound around this call should only use one
+     * longer than these (40 s), as an outer ceiling.
+     *
+     * When a join cancelled after it joined left its call for this one to
+     * take out, that call's `Ended` arrives while this call runs, before
+     * any update of the new call: don't end the new call on an `Ended`
+     * that arrives during or right after `join()`.
      */
     func join(configuration: MatrixRtcJoinConfiguration) async throws 
     
@@ -9335,6 +9490,22 @@ open func isJoined()async  -> Bool  {
      *
      * Calling this twice is a no-op, so a retry cannot produce a duplicate
      * membership.
+     *
+     * The SDK bounds the join itself: a ring's member read at 10 s, the
+     * start of the ring at 20 s from the join's start, the ring request at
+     * 8 s, and the waits for the delayed leave's staging (4 s) and the
+     * first key round (3 s), which carry on in the background. A failed join
+     * answers within 33 s (25 s when it failed before ringing), a
+     * successful one within 35 s. Nothing is published or rung after it
+     * has answered, after a [`Self::leave`] while it joined, or after this
+     * future was cancelled; what it may have published is withdrawn. A
+     * caller that keeps its own bound around this call should only use one
+     * longer than these (40 s), as an outer ceiling.
+     *
+     * When a join cancelled after it joined left its call for this one to
+     * take out, that call's `Ended` arrives while this call runs, before
+     * any update of the new call: don't end the new call on an `Ended`
+     * that arrives during or right after `join()`.
      */
 open func join(configuration: MatrixRtcJoinConfiguration)async throws   {
     return
@@ -9348,7 +9519,7 @@ open func join(configuration: MatrixRtcJoinConfiguration)async throws   {
             completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_void,
             freeFunc: ffi_matrix_sdk_ffi_rust_future_free_void,
             liftFunc: { $0 },
-            errorHandler: FfiConverterTypeClientError_lift
+            errorHandler: FfiConverterTypeMatrixRtcJoinError_lift
         )
 }
     
@@ -12057,6 +12228,29 @@ public protocol RoomProtocol: AnyObject, Sendable {
     func allowStateTypesAtDefaultLevel(eventTypes: [String]) async throws  -> Bool
     
     /**
+     * The room list's line when the room's latest event is an Interactive
+     * Post action (`latest_event()` is `Remote` with `MsgLike` content of
+     * kind `Other`, type `com.spiral.app.action`): the move's own
+     * `summary.line` for a reader of `language` (the app's push language),
+     * as `spiral_room_list_move_line` picks it, and the mover. `None` for
+     * any other latest event.
+     *
+     * The mover is named in every room, DMs included, as a message row's
+     * sender is (the operator, 2026-12-08, replacing 2026-12-07's «not in a
+     * DM»): the catalogue's lines no longer name the actor, so in a DM a bare
+     * line would not say whose move it was. The app only draws it, as its
+     * message rows' sender prefix: «You» when `is_own`, the name otherwise,
+     * in their style, then «: » and the line.
+     *
+     * The SDK takes an action as the room's latest event only when it has a
+     * line for some language (`latest_event_message_types`), so a move with
+     * no line never takes the room's last line or place, and a redacted one
+     * gives them back to the event before it. A move lifts the room as a
+     * message does; it never counts as unread.
+     */
+    func spiralLatestMoveLine(language: String) async  -> SpiralMoveLine?
+    
+    /**
      * Set the local trust of the given devices to `LocalTrust::Ignored`, so
      * the next send shares its room key with them despite their owner not
      * having signed them — the user's answer to
@@ -12075,8 +12269,44 @@ public protocol RoomProtocol: AnyObject, Sendable {
      * the id — the thread's root is named by it (Brief 0066 step 6: the
      * request for an Interactive Post is the root, the drafts are the
      * replies). `send_raw` throws the id away; this one keeps it.
+     *
+     * With `transaction_id` (a post's write names the one its
+     * `SpiralPendingWrite` carries: `SpiralPreparedWrite`'s for a write the
+     * person made, `SpiralWriteOutcome::Resend`'s for a resend), every try
+     * goes under it, in this
+     * call and in any later one: the server keeps one event however often
+     * it is tried, and a retry after a lost answer returns that event's id.
+     *
+     * How long it is tried depends on the id:
+     * - a write's (`spiral-write-`): the whole call, preparation included,
+     * answers within [`WRITE_SEND_BOUND`] (29 s) of `start`, the host's
+     * start on the write (none: the call's own start), before the shell's
+     * bridge gives up at 30 s. Past it, or when the tries fail and any of
+     * them may have reached the server, [`RawSendError::MaybeSent`]: the
+     * send may still land, and a later try of the app's own under the same
+     * id returns the one event if the server took it. When no try may have
+     * (every one failed to connect, or was refused with a 4xx), the error is
+     * «not sent» (`Generic`, or an encryption refusal). A start already 29 s
+     * back sends nothing and answers `Generic`;
+     * - a resend's (`spiral-resend-`), or any other: network failures are
+     * tried again until the client's own backoff gives up, after 15 minutes
+     * of waits between tries, each try also taking up to the request
+     * timeout. `start` is not used.
+     *
+     * Without it, the send is the client's as before: a fresh transaction
+     * id, the client's retries.
+     *
+     * `may_have_sent`: an earlier call under the same `transaction_id`
+     * answered [`RawSendError::MaybeSent`] (or the app holds the write as
+     * maybe sent). Then this call never answers «not sent»: any failure but
+     * an encryption refusal is `MaybeSent`, as a try of that earlier call may
+     * have made the event; an encryption refusal stops the write, which the
+     * host lets go with nothing said. It is an argument rather than a field
+     * of `start` because a lost write's resend is sent without a start.
+     * Ignored without a `transaction_id`. The host's steps are on
+     * [`RawSendError::MaybeSent`].
      */
-    func sendRawReturningEventId(eventType: String, content: String) async throws  -> String
+    func sendRawReturningEventId(eventType: String, content: String, transactionId: String?, start: SpiralWriteStart?, mayHaveSent: Bool) async throws  -> String
     
     /**
      * A live view of this room's event cache, for observing event types the
@@ -12115,6 +12345,139 @@ public protocol RoomProtocol: AnyObject, Sendable {
      * reason as [`Self::ignore_device_trust`].
      */
     func withdrawVerification(userIds: [String]) async throws 
+    
+    /**
+     * The room list's line when the room's latest event is a
+     * `com.spiral.tools` state event: the row the timeline draws for it, the
+     * same function as `spiral_tools_state_row`, with the id and time of the
+     * event it was decided for, all from one read of the latest event.
+     *
+     * A second read after `latest_event()` could find a newer event and
+     * show its row under the older event's time. `latest_event()` carries no
+     * event id, so match on `timestamp` and `sender` together: draw the row
+     * only when both equal `latest_event()`'s `Remote` ones, so two tools
+     * changes in one millisecond by different agents never draw one's row
+     * under the other's name. Otherwise, or with `row` `None`, show
+     * `latest_event()` as for any other event (the latest event may have
+     * moved on since `latest_event()`, and the next room list diff brings
+     * it).
+     *
+     * The row is complete: it names its actor («Assistant turned on …»,
+     * «You turned on …»). Show it as the room's last line with no sender
+     * prefix, in group rooms too, where other last lines read «Ann: …».
+     *
+     * The SDK takes a tools event as the room's latest event only when the
+     * timeline draws a row for it (`latest_event_state_types`): one of this
+     * server's agents speaking for itself (keyed by its own sender, an
+     * `agent-` or `assistant-` user of this server), not redacted, and
+     * saying what changed or unreadable («updated its tools», A8a/A11). A
+     * republish that changed nothing (`changes: []`) draws no row, so it
+     * never becomes the latest event: the room keeps its last line and its
+     * place in the list. A person's own `com.spiral.tools` never does.
+     *
+     * Where the two still differ: a redacted tools event. The timeline draws
+     * «updated its tools» for it, while the room list goes back to the
+     * latest event before it.
+     *
+     * After the update that brings this rule, a room keeps the last line it
+     * had until its next event: the SDK works the latest event out again only
+     * when the room's events change, so an earlier tools change doesn't
+     * replace that line by itself.
+     *
+     * `None` when the latest event isn't a remote event with an id, a time
+     * and a sender (none yet, an invite, one of ours still sending). Ask when
+     * `latest_event()` is `Remote` with `State` content of type
+     * `com.spiral.tools`.
+     */
+    func spiralLatestToolsRowWithEvent()  -> SpiralLatestEventToolsRow?
+    
+    /**
+     * One membership event of the loaded timeline whose original JSON the
+     * timeline no longer holds, because it redacted the event live: a
+     * membership item (`RoomMembership` content) with no `original_json`.
+     * `user_id` is the item's member, `origin_server_ts_ms` its timestamp.
+     *
+     * A redaction keeps the membership and doesn't change the room's state,
+     * so the rules read it from the room's current member state while it is
+     * this event: a leave or kick redacted live still takes the agent's
+     * tools out of the banner. Once the member's membership has moved on,
+     * the banner reads it by the member's next membership in the window.
+     * Make it again when the item changes, as any other.
+     *
+     * A store read that fails is read once more; when that fails too, the
+     * answer is [`SpiralToolsRedactedMembershipError::StoreUnavailable`],
+     * never an event: ask again on the timeline's next diff.
+     */
+    func spiralToolsRedactedMembership(eventId: String, userId: String, originServerTsMs: Int64) async throws  -> SpiralToolsTimelineEvent
+    
+    /**
+     * The `m.room.message` content, as JSON text, of an edit replacing the
+     * post `event_id` in this room with `post` and its upload `file_json`:
+     * what Element's `timeline.edit` builds and checks (the SDK's
+     * `make_edit_event`), for the app to send through
+     * `Room::send_raw_returning_event_id`, whose refusals (an identity
+     * change, unverified devices) reach the person, instead of an edit
+     * queued and left wedged. The app says «Updated» only after that send.
+     *
+     * `m.new_content` is the post's content exactly as
+     * `spiral_post_content_json` builds a new post; `m.relates_to` is
+     * `rel_type` `m.replace` of `event_id`; the fallback beside them is that
+     * content with `body` `* ` then the body. No `m.mentions`: a post carries
+     * none, so neither the new content nor the edit names anyone. Written as
+     * `spiral_post_content_json` writes: compact, keys sorted, `/` written
+     * `\/`.
+     *
+     * Refused before anything is read: an `event_id` that is not a Matrix
+     * event ID (`InvalidEventId`); a post and file `spiral_post_content_json`
+     * would refuse other than for its size (`NotAPost`); the post's content
+     * past `spiral_post_content_max_bytes()` (`TooLarge`). Then the event is
+     * read (the event cache, else the server): the server has no such
+     * event (`NotFound`); it could not be read or decrypted now
+     * (`ReadFailed`: try again, never an answer about the post); it was
+     * deleted (`Redacted`, whatever its type); it is a message but no post
+     * (`NotAPost`); someone else sent it (`NotAuthor`); it is no message
+     * (`NotEditable`). Last, the edit past
+     * `spiral_post_content_max_bytes()` (`TooLarge`): an edit carries the
+     * post's content twice, so it reaches the bound first.
+     */
+    func spiralPostEditContent(post: InteractivePostContent, fileJson: String, eventId: String) async throws  -> String
+    
+    /**
+     * The newest live-post marker of the generation thread whose root is
+     * `thread_root`, read from the server when the person taps the draft
+     * `draft_event_id`: the post «Update the post» replaces, `None` when
+     * the thread holds no marker. Pass it to
+     * `spiral_post_publish_destination`; the app orders nothing itself.
+     *
+     * It pages `/relations/{thread_root}/m.thread` backwards (the server's
+     * default, `b`; no `dir` sent), 100 events a page, not recursing, every
+     * time from the server: the SDK's event cache is neither read nor
+     * written. The newest marker is the first of the person's own (by
+     * `sender`, in this room) in the server's order, the room's topological
+     * order; no timestamp is read. The rule, and the events it skips or
+     * fails on, is the posts crate's `LivePostRead`. The read stops once it
+     * holds that marker and the draft (the root as the draft needs none),
+     * so a tap costs about one page per 100 events of the thread newer
+     * than both, the whole thread when it holds no marker: up to 50 pages,
+     * so the app shows that it is checking.
+     *
+     * It fails rather than answer `None` on anything it can't vouch for: a
+     * failed page, an event before the answer that may be the person's own
+     * but can't be read (not decrypted, oversize, unreadable JSON), a read
+     * without the draft, too many pages or too long
+     * ([`SpiralThreadReadError`]).
+     *
+     * A known limit: the server picks the thread's events, so in an
+     * encrypted room it could replay one of the person's own genuine
+     * markers from another thread of the same room.
+     *
+     * It assumes read-after-write: a marker this device sent counts once
+     * its send returned an event ID, because the server's `/relations`
+     * already holds it. That holds for one Synapse process; a homeserver
+     * with workers and replication lag could leave the newest marker out
+     * for a moment, and the draft would then offer the post before it.
+     */
+    func spiralPostLivePost(threadRoot: String, draftEventId: String) async throws  -> SpiralLivePostMarker?
     
 }
 open class Room: RoomProtocol, @unchecked Sendable {
@@ -14435,6 +14798,44 @@ open func allowStateTypesAtDefaultLevel(eventTypes: [String])async throws  -> Bo
 }
     
     /**
+     * The room list's line when the room's latest event is an Interactive
+     * Post action (`latest_event()` is `Remote` with `MsgLike` content of
+     * kind `Other`, type `com.spiral.app.action`): the move's own
+     * `summary.line` for a reader of `language` (the app's push language),
+     * as `spiral_room_list_move_line` picks it, and the mover. `None` for
+     * any other latest event.
+     *
+     * The mover is named in every room, DMs included, as a message row's
+     * sender is (the operator, 2026-12-08, replacing 2026-12-07's «not in a
+     * DM»): the catalogue's lines no longer name the actor, so in a DM a bare
+     * line would not say whose move it was. The app only draws it, as its
+     * message rows' sender prefix: «You» when `is_own`, the name otherwise,
+     * in their style, then «: » and the line.
+     *
+     * The SDK takes an action as the room's latest event only when it has a
+     * line for some language (`latest_event_message_types`), so a move with
+     * no line never takes the room's last line or place, and a redacted one
+     * gives them back to the event before it. A move lifts the room as a
+     * message does; it never counts as unread.
+     */
+open func spiralLatestMoveLine(language: String)async  -> SpiralMoveLine?  {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_room_spiral_latest_move_line(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(language)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionTypeSpiralMoveLine.lift,
+            errorHandler: nil
+            
+        )
+}
+    
+    /**
      * Set the local trust of the given devices to `LocalTrust::Ignored`, so
      * the next send shares its room key with them despite their owner not
      * having signed them — the user's answer to
@@ -14467,13 +14868,49 @@ open func ignoreDeviceTrust(devices: [String: [String]])async throws   {
      * the id — the thread's root is named by it (Brief 0066 step 6: the
      * request for an Interactive Post is the root, the drafts are the
      * replies). `send_raw` throws the id away; this one keeps it.
+     *
+     * With `transaction_id` (a post's write names the one its
+     * `SpiralPendingWrite` carries: `SpiralPreparedWrite`'s for a write the
+     * person made, `SpiralWriteOutcome::Resend`'s for a resend), every try
+     * goes under it, in this
+     * call and in any later one: the server keeps one event however often
+     * it is tried, and a retry after a lost answer returns that event's id.
+     *
+     * How long it is tried depends on the id:
+     * - a write's (`spiral-write-`): the whole call, preparation included,
+     * answers within [`WRITE_SEND_BOUND`] (29 s) of `start`, the host's
+     * start on the write (none: the call's own start), before the shell's
+     * bridge gives up at 30 s. Past it, or when the tries fail and any of
+     * them may have reached the server, [`RawSendError::MaybeSent`]: the
+     * send may still land, and a later try of the app's own under the same
+     * id returns the one event if the server took it. When no try may have
+     * (every one failed to connect, or was refused with a 4xx), the error is
+     * «not sent» (`Generic`, or an encryption refusal). A start already 29 s
+     * back sends nothing and answers `Generic`;
+     * - a resend's (`spiral-resend-`), or any other: network failures are
+     * tried again until the client's own backoff gives up, after 15 minutes
+     * of waits between tries, each try also taking up to the request
+     * timeout. `start` is not used.
+     *
+     * Without it, the send is the client's as before: a fresh transaction
+     * id, the client's retries.
+     *
+     * `may_have_sent`: an earlier call under the same `transaction_id`
+     * answered [`RawSendError::MaybeSent`] (or the app holds the write as
+     * maybe sent). Then this call never answers «not sent»: any failure but
+     * an encryption refusal is `MaybeSent`, as a try of that earlier call may
+     * have made the event; an encryption refusal stops the write, which the
+     * host lets go with nothing said. It is an argument rather than a field
+     * of `start` because a lost write's resend is sent without a start.
+     * Ignored without a `transaction_id`. The host's steps are on
+     * [`RawSendError::MaybeSent`].
      */
-open func sendRawReturningEventId(eventType: String, content: String)async throws  -> String  {
+open func sendRawReturningEventId(eventType: String, content: String, transactionId: String? = nil, start: SpiralWriteStart? = nil, mayHaveSent: Bool = false)async throws  -> String  {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_matrix_sdk_ffi_fn_method_room_send_raw_returning_event_id(
-                        self.uniffiCloneHandle(),FfiConverterString.lower(eventType),FfiConverterString.lower(content)
+                        self.uniffiCloneHandle(),FfiConverterString.lower(eventType),FfiConverterString.lower(content),FfiConverterOptionString.lower(transactionId),FfiConverterOptionTypeSpiralWriteStart.lower(start),FfiConverterBool.lower(mayHaveSent)
                 )
             },
             pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
@@ -14561,6 +14998,188 @@ open func withdrawVerification(userIds: [String])async throws   {
             freeFunc: ffi_matrix_sdk_ffi_rust_future_free_void,
             liftFunc: { $0 },
             errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
+    /**
+     * The room list's line when the room's latest event is a
+     * `com.spiral.tools` state event: the row the timeline draws for it, the
+     * same function as `spiral_tools_state_row`, with the id and time of the
+     * event it was decided for, all from one read of the latest event.
+     *
+     * A second read after `latest_event()` could find a newer event and
+     * show its row under the older event's time. `latest_event()` carries no
+     * event id, so match on `timestamp` and `sender` together: draw the row
+     * only when both equal `latest_event()`'s `Remote` ones, so two tools
+     * changes in one millisecond by different agents never draw one's row
+     * under the other's name. Otherwise, or with `row` `None`, show
+     * `latest_event()` as for any other event (the latest event may have
+     * moved on since `latest_event()`, and the next room list diff brings
+     * it).
+     *
+     * The row is complete: it names its actor («Assistant turned on …»,
+     * «You turned on …»). Show it as the room's last line with no sender
+     * prefix, in group rooms too, where other last lines read «Ann: …».
+     *
+     * The SDK takes a tools event as the room's latest event only when the
+     * timeline draws a row for it (`latest_event_state_types`): one of this
+     * server's agents speaking for itself (keyed by its own sender, an
+     * `agent-` or `assistant-` user of this server), not redacted, and
+     * saying what changed or unreadable («updated its tools», A8a/A11). A
+     * republish that changed nothing (`changes: []`) draws no row, so it
+     * never becomes the latest event: the room keeps its last line and its
+     * place in the list. A person's own `com.spiral.tools` never does.
+     *
+     * Where the two still differ: a redacted tools event. The timeline draws
+     * «updated its tools» for it, while the room list goes back to the
+     * latest event before it.
+     *
+     * After the update that brings this rule, a room keeps the last line it
+     * had until its next event: the SDK works the latest event out again only
+     * when the room's events change, so an earlier tools change doesn't
+     * replace that line by itself.
+     *
+     * `None` when the latest event isn't a remote event with an id, a time
+     * and a sender (none yet, an invite, one of ours still sending). Ask when
+     * `latest_event()` is `Remote` with `State` content of type
+     * `com.spiral.tools`.
+     */
+open func spiralLatestToolsRowWithEvent() -> SpiralLatestEventToolsRow?  {
+    return try!  FfiConverterOptionTypeSpiralLatestEventToolsRow.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_room_spiral_latest_tools_row_with_event(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * One membership event of the loaded timeline whose original JSON the
+     * timeline no longer holds, because it redacted the event live: a
+     * membership item (`RoomMembership` content) with no `original_json`.
+     * `user_id` is the item's member, `origin_server_ts_ms` its timestamp.
+     *
+     * A redaction keeps the membership and doesn't change the room's state,
+     * so the rules read it from the room's current member state while it is
+     * this event: a leave or kick redacted live still takes the agent's
+     * tools out of the banner. Once the member's membership has moved on,
+     * the banner reads it by the member's next membership in the window.
+     * Make it again when the item changes, as any other.
+     *
+     * A store read that fails is read once more; when that fails too, the
+     * answer is [`SpiralToolsRedactedMembershipError::StoreUnavailable`],
+     * never an event: ask again on the timeline's next diff.
+     */
+open func spiralToolsRedactedMembership(eventId: String, userId: String, originServerTsMs: Int64)async throws  -> SpiralToolsTimelineEvent  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_room_spiral_tools_redacted_membership(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(eventId),FfiConverterString.lower(userId),FfiConverterInt64.lower(originServerTsMs)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_u64,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_u64,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_u64,
+            liftFunc: FfiConverterTypeSpiralToolsTimelineEvent_lift,
+            errorHandler: FfiConverterTypeSpiralToolsRedactedMembershipError_lift
+        )
+}
+    
+    /**
+     * The `m.room.message` content, as JSON text, of an edit replacing the
+     * post `event_id` in this room with `post` and its upload `file_json`:
+     * what Element's `timeline.edit` builds and checks (the SDK's
+     * `make_edit_event`), for the app to send through
+     * `Room::send_raw_returning_event_id`, whose refusals (an identity
+     * change, unverified devices) reach the person, instead of an edit
+     * queued and left wedged. The app says «Updated» only after that send.
+     *
+     * `m.new_content` is the post's content exactly as
+     * `spiral_post_content_json` builds a new post; `m.relates_to` is
+     * `rel_type` `m.replace` of `event_id`; the fallback beside them is that
+     * content with `body` `* ` then the body. No `m.mentions`: a post carries
+     * none, so neither the new content nor the edit names anyone. Written as
+     * `spiral_post_content_json` writes: compact, keys sorted, `/` written
+     * `\/`.
+     *
+     * Refused before anything is read: an `event_id` that is not a Matrix
+     * event ID (`InvalidEventId`); a post and file `spiral_post_content_json`
+     * would refuse other than for its size (`NotAPost`); the post's content
+     * past `spiral_post_content_max_bytes()` (`TooLarge`). Then the event is
+     * read (the event cache, else the server): the server has no such
+     * event (`NotFound`); it could not be read or decrypted now
+     * (`ReadFailed`: try again, never an answer about the post); it was
+     * deleted (`Redacted`, whatever its type); it is a message but no post
+     * (`NotAPost`); someone else sent it (`NotAuthor`); it is no message
+     * (`NotEditable`). Last, the edit past
+     * `spiral_post_content_max_bytes()` (`TooLarge`): an edit carries the
+     * post's content twice, so it reaches the bound first.
+     */
+open func spiralPostEditContent(post: InteractivePostContent, fileJson: String, eventId: String)async throws  -> String  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_room_spiral_post_edit_content(
+                        self.uniffiCloneHandle(),FfiConverterTypeInteractivePostContent_lower(post),FfiConverterString.lower(fileJson),FfiConverterString.lower(eventId)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSpiralPostEditRefusal_lift
+        )
+}
+    
+    /**
+     * The newest live-post marker of the generation thread whose root is
+     * `thread_root`, read from the server when the person taps the draft
+     * `draft_event_id`: the post «Update the post» replaces, `None` when
+     * the thread holds no marker. Pass it to
+     * `spiral_post_publish_destination`; the app orders nothing itself.
+     *
+     * It pages `/relations/{thread_root}/m.thread` backwards (the server's
+     * default, `b`; no `dir` sent), 100 events a page, not recursing, every
+     * time from the server: the SDK's event cache is neither read nor
+     * written. The newest marker is the first of the person's own (by
+     * `sender`, in this room) in the server's order, the room's topological
+     * order; no timestamp is read. The rule, and the events it skips or
+     * fails on, is the posts crate's `LivePostRead`. The read stops once it
+     * holds that marker and the draft (the root as the draft needs none),
+     * so a tap costs about one page per 100 events of the thread newer
+     * than both, the whole thread when it holds no marker: up to 50 pages,
+     * so the app shows that it is checking.
+     *
+     * It fails rather than answer `None` on anything it can't vouch for: a
+     * failed page, an event before the answer that may be the person's own
+     * but can't be read (not decrypted, oversize, unreadable JSON), a read
+     * without the draft, too many pages or too long
+     * ([`SpiralThreadReadError`]).
+     *
+     * A known limit: the server picks the thread's events, so in an
+     * encrypted room it could replay one of the person's own genuine
+     * markers from another thread of the same room.
+     *
+     * It assumes read-after-write: a marker this device sent counts once
+     * its send returned an event ID, because the server's `/relations`
+     * already holds it. That holds for one Synapse process; a homeserver
+     * with workers and replication lag could leave the newest marker out
+     * for a moment, and the draft would then offer the post before it.
+     */
+open func spiralPostLivePost(threadRoot: String, draftEventId: String)async throws  -> SpiralLivePostMarker?  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_room_spiral_post_live_post(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(threadRoot),FfiConverterString.lower(draftEventId)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionTypeSpiralLivePostMarker.lift,
+            errorHandler: FfiConverterTypeSpiralThreadReadError_lift
         )
 }
     
@@ -19103,6 +19722,1627 @@ public func FfiConverterTypeSpan_lower(_ value: Span) -> UInt64 {
 
 
 /**
+ * The Agents tab's merge core. Each call is one atomic step.
+ */
+public protocol SpiralAgentsCoreProtocol: AnyObject, Sendable {
+    
+    /**
+     * The runner of effects was replaced: nothing it had will be answered and
+     * no wait of it will end. Call once the new runner is ready.
+     */
+    func abandonRequests() 
+    
+    /**
+     * The write of the consent failed, and may have landed.
+     */
+    func consentWriteFailed() 
+    
+    /**
+     * The server took the person's consent or refusal: written through
+     * `writer` in the same step, so no read that left before can write over
+     * it.
+     */
+    func consentWritten(writer: SpiralConsentWriter) 
+    
+    /**
+     * Why its last read failed, also beside a value.
+     */
+    func failure(resource: SpiralAgentsResource)  -> String?
+    
+    /**
+     * The answer to `Read`, and the write of its value through `writer`, in
+     * one step. `has_needs_action`: a hub answer holds what waits too.
+     */
+    func finish(ticket: UInt64, outcome: SpiralAgentsOutcome, hasNeedsAction: Bool, writer: SpiralAgentsAnswerWriter) 
+    
+    /**
+     * The session's Agents screens start anew.
+     */
+    func forget() 
+    
+    /**
+     * A read of it is on its way.
+     */
+    func isReading(resource: SpiralAgentsResource)  -> Bool
+    
+    /**
+     * It is read again when it shows.
+     */
+    func isStale(resource: SpiralAgentsResource)  -> Bool
+    
+    /**
+     * The person edited an agent and the server answered with it: written
+     * through `writer` in the same step.
+     */
+    func ownEdit(agent: String, hasCard: Bool, writer: SpiralOwnEditWriter) 
+    
+    /**
+     * The person's own write answered (the owner DM's re-invite): written
+     * through `writer` in the same step when a value is held, so no read that
+     * left before can write over it. `false` when nothing is held: nothing
+     * is written.
+     */
+    func ownWrite(resource: SpiralAgentsResource, writer: SpiralOwnWriteWriter)  -> Bool
+    
+    /**
+     * A read made now answers: one on its way answers for it, unless an own
+     * write since drops its answer. Wait while `is_reading`.
+     */
+    func readFresh(resource: SpiralAgentsResource) 
+    
+    /**
+     * Where the resource stands.
+     */
+    func readState(resource: SpiralAgentsResource)  -> SpiralReadState
+    
+    /**
+     * A screen came into view, or the person tapped Retry.
+     */
+    func refresh(resource: SpiralAgentsResource) 
+    
+    /**
+     * Read by a request that leaves after this call (pull to refresh).
+     */
+    func reread(resource: SpiralAgentsResource) 
+    
+    /**
+     * The wait of a `Retry` is over.
+     */
+    func retryDue(ticket: UInt64) 
+    
+    /**
+     * The app appended a page to what it holds, or took a row out.
+     */
+    func setRows(resource: SpiralAgentsResource, rows: UInt32) 
+    
+    /**
+     * A screen shows the resource; `owner` is the app's number for it.
+     */
+    func show(resource: SpiralAgentsResource, owner: UInt64) 
+    
+    /**
+     * The line at the top of the Agents tab's screens.
+     */
+    func status()  -> SpiralSyncStatus?
+    
+    /**
+     * A screen no longer shows the resource.
+     */
+    func stopShowing(resource: SpiralAgentsResource, owner: UInt64) 
+    
+    /**
+     * The view now, then each change, until the handle is dropped (a change
+     * already being told when it is dropped may still arrive). Refused from
+     * inside a step (an answerer or a writer).
+     */
+    func subscribe(view: SpiralAgentsView, listener: SpiralAgentsListener) throws  -> TaskHandle
+    
+}
+/**
+ * The Agents tab's merge core. Each call is one atomic step.
+ */
+open class SpiralAgentsCore: SpiralAgentsCoreProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_matrix_sdk_ffi_fn_clone_spiralagentscore(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_matrix_sdk_ffi_fn_free_spiralagentscore(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * The runner of effects was replaced: nothing it had will be answered and
+     * no wait of it will end. Call once the new runner is ready.
+     */
+open func abandonRequests()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_abandon_requests(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The write of the consent failed, and may have landed.
+     */
+open func consentWriteFailed()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_consent_write_failed(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The server took the person's consent or refusal: written through
+     * `writer` in the same step, so no read that left before can write over
+     * it.
+     */
+open func consentWritten(writer: SpiralConsentWriter)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_consent_written(
+            self.uniffiCloneHandle(),
+        FfiConverterCallbackInterfaceSpiralConsentWriter_lower(writer),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Why its last read failed, also beside a value.
+     */
+open func failure(resource: SpiralAgentsResource) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_failure(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralAgentsResource_lower(resource),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The answer to `Read`, and the write of its value through `writer`, in
+     * one step. `has_needs_action`: a hub answer holds what waits too.
+     */
+open func finish(ticket: UInt64, outcome: SpiralAgentsOutcome, hasNeedsAction: Bool, writer: SpiralAgentsAnswerWriter)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_finish(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(ticket),
+        FfiConverterTypeSpiralAgentsOutcome_lower(outcome),
+        FfiConverterBool.lower(hasNeedsAction),
+        FfiConverterCallbackInterfaceSpiralAgentsAnswerWriter_lower(writer),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The session's Agents screens start anew.
+     */
+open func forget()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_forget(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * A read of it is on its way.
+     */
+open func isReading(resource: SpiralAgentsResource) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_is_reading(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralAgentsResource_lower(resource),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * It is read again when it shows.
+     */
+open func isStale(resource: SpiralAgentsResource) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_is_stale(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralAgentsResource_lower(resource),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The person edited an agent and the server answered with it: written
+     * through `writer` in the same step.
+     */
+open func ownEdit(agent: String, hasCard: Bool, writer: SpiralOwnEditWriter)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_own_edit(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(agent),
+        FfiConverterBool.lower(hasCard),
+        FfiConverterCallbackInterfaceSpiralOwnEditWriter_lower(writer),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The person's own write answered (the owner DM's re-invite): written
+     * through `writer` in the same step when a value is held, so no read that
+     * left before can write over it. `false` when nothing is held: nothing
+     * is written.
+     */
+open func ownWrite(resource: SpiralAgentsResource, writer: SpiralOwnWriteWriter) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_own_write(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralAgentsResource_lower(resource),
+        FfiConverterCallbackInterfaceSpiralOwnWriteWriter_lower(writer),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * A read made now answers: one on its way answers for it, unless an own
+     * write since drops its answer. Wait while `is_reading`.
+     */
+open func readFresh(resource: SpiralAgentsResource)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_read_fresh(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralAgentsResource_lower(resource),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Where the resource stands.
+     */
+open func readState(resource: SpiralAgentsResource) -> SpiralReadState  {
+    return try!  FfiConverterTypeSpiralReadState_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_read_state(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralAgentsResource_lower(resource),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * A screen came into view, or the person tapped Retry.
+     */
+open func refresh(resource: SpiralAgentsResource)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_refresh(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralAgentsResource_lower(resource),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Read by a request that leaves after this call (pull to refresh).
+     */
+open func reread(resource: SpiralAgentsResource)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_reread(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralAgentsResource_lower(resource),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The wait of a `Retry` is over.
+     */
+open func retryDue(ticket: UInt64)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_retry_due(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(ticket),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The app appended a page to what it holds, or took a row out.
+     */
+open func setRows(resource: SpiralAgentsResource, rows: UInt32)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_set_rows(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralAgentsResource_lower(resource),
+        FfiConverterUInt32.lower(rows),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * A screen shows the resource; `owner` is the app's number for it.
+     */
+open func show(resource: SpiralAgentsResource, owner: UInt64)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_show(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralAgentsResource_lower(resource),
+        FfiConverterUInt64.lower(owner),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The line at the top of the Agents tab's screens.
+     */
+open func status() -> SpiralSyncStatus?  {
+    return try!  FfiConverterOptionTypeSpiralSyncStatus.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_status(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * A screen no longer shows the resource.
+     */
+open func stopShowing(resource: SpiralAgentsResource, owner: UInt64)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_stop_showing(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralAgentsResource_lower(resource),
+        FfiConverterUInt64.lower(owner),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The view now, then each change, until the handle is dropped (a change
+     * already being told when it is dropped may still arrive). Refused from
+     * inside a step (an answerer or a writer).
+     */
+open func subscribe(view: SpiralAgentsView, listener: SpiralAgentsListener)throws  -> TaskHandle  {
+    return try  FfiConverterTypeTaskHandle_lift(try rustCallWithError(FfiConverterTypeClientError_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentscore_subscribe(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralAgentsView_lower(view),
+        FfiConverterCallbackInterfaceSpiralAgentsListener_lower(listener),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentsCore: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SpiralAgentsCore
+
+    public static func lift(_ handle: UInt64) throws -> SpiralAgentsCore {
+        return SpiralAgentsCore(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SpiralAgentsCore) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentsCore {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SpiralAgentsCore, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentsCore_lift(_ handle: UInt64) throws -> SpiralAgentsCore {
+    return try FfiConverterTypeSpiralAgentsCore.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentsCore_lower(_ value: SpiralAgentsCore) -> UInt64 {
+    return FfiConverterTypeSpiralAgentsCore.lower(value)
+}
+
+
+
+
+
+
+/**
+ * What one client knows of one post, and what it may write on it.
+ */
+public protocol SpiralAppPostStateProtocol: AnyObject, Sendable {
+    
+    /**
+     * Take raw events, whatever they are, in any order and any number of
+     * times. Whether anything changed, the post becoming cut included
+     * (`SpiralAppPostSnapshot::is_truncated`).
+     */
+    func absorb(rawEvents: [String])  -> Bool
+    
+    /**
+     * Other people's actions after this user's newest one, in room order:
+     * what a write by this user now answers (W9 § 3.5). Only actions the fold
+     * keeps (D18): one whose `seq` an earlier one spent is neither answered
+     * nor where this user stands.
+     */
+    func answerableAfterOwn()  -> [SpiralActionRef]
+    
+    /**
+     * The state with this user's writes still on the way applied, as the fold
+     * will apply them: not one whose `seq` a known action already spent,
+     * which lands after it and is dropped (D18). A redacted action spends
+     * nothing, so a write on its `seq` is applied.
+     */
+    func echoState(pending: [SpiralPendingWrite]) throws  -> String
+    
+    /**
+     * When to read the post's relations: what happened at `now_s` seconds of
+     * the post's one monotonic clock (the one `SpiralPostTouches` are stamped
+     * with, which counts the time the phone sleeps; never the wall clock),
+     * and what the app does now. Each answer replaces the one
+     * before, so the app keeps at most one timer for the post:
+     * - `ReadNow`: cancel the timer, read the relations once, absorb what
+     * came, then tell `ReadSucceeded`; tell `ReadFailed` if the read failed.
+     * It comes only when no read is in flight.
+     * - `WakeAt`: at `at_s`, tell `Due`.
+     * - `Idle`: cancel the timer; a read in flight goes on.
+     *
+     * The rules, with the numbers, are the crate's (`ReadSchedule`): a
+     * refresh is up to 5 reads, the next 1 s later while numbers are missing
+     * or the reader wants reading and the known count grows; a post still
+     * partial after a refresh waits 30 s, doubling up to 10 min, before the
+     * next, and a live event's request waits it too; a failed read waits
+     * 2 s, doubling up to 1 min, before the next refresh, and until one read
+     * has succeeded it is read again by itself while a card shows the post;
+     * after a success a failed read keeps the verdict and the next request
+     * reads (the feed's or a live event's after that wait, the person's at
+     * once); one refresh runs and at most one waits; the person's request
+     * reads at once and starts the waits again, and between two reads of a
+     * refresh it makes the next read happen now; while nobody sees the post
+     * (`Hidden`) the feed asks for nothing and a refresh makes no more reads,
+     * and shown again it starts afresh.
+     *
+     * How fresh a post read in full stays is the feed's to say: it isn't
+     * read again until the feed tells `RefreshRequested` (e.g. the post back
+     * in view a minute after its last read), a live event leaves a hole, or
+     * the person asks.
+     */
+    func nextRead(nowS: Double, event: SpiralReadEvent)  -> SpiralReadAction
+    
+    /**
+     * Check a write by this user against everything known and their own
+     * writes still on the way (`pending`, oldest first, each with the `seq`
+     * it was sent with); it is numbered after the highest `seq` known or
+     * pending. Whether the post may be written on at all
+     * (`SpiralAppPostSnapshot::is_ready`, a read that failed) is the app's to
+     * ask first.
+     *
+     * Send the action under the returned `transaction_id`, on the first send
+     * and on every try of the app's own, and keep the ID on the write's
+     * `SpiralPendingWrite`. The write stays pending while the send's tries
+     * run; only a send that still fails takes it back.
+     */
+    func prepareWrite(opJson: String, pending: [SpiralPendingWrite]) throws  -> SpiralPreparedWrite
+    
+    /**
+     * What a card may say of the reads: `NotRead` (loading), `Failed` (every
+     * read failed: the failed card with Retry), `Read` (show the snapshot;
+     * a later failed read doesn't change it and isn't read again by itself).
+     */
+    func readVerdict()  -> SpiralReadVerdict
+    
+    /**
+     * What becomes of this user's `write` now that its own event `event_id`
+     * is back, from the live feed or a relations read alike. Decided here
+     * whole: the app adds no rule of its own about when a write lost.
+     *
+     * The app's part:
+     * - absorb the event first, ask once per event ID, then let the write go;
+     * - pass `pending`: the user's other writes still on the way, oldest
+     * first, without this one;
+     * - keep `is_resend` with each pending write for as long as it keeps it;
+     * - on `Resend`, put `write` in the lost write's place among the pending
+     * writes, redact `redact_event_id` FIRST, then send `content_json`
+     * exactly as it is (the app builds nothing: no mentions, the summary
+     * decided here) under `transaction_id`, through
+     * `Room::send_raw_returning_event_id`, which retries under it; a send
+     * that still fails is the move that didn't count. Redact first: the
+     * send's retries can take minutes, and a redaction queued behind them is
+     * never sent if the post closes meanwhile;
+     * - on `Resend`, `Refused` and `Superseded`, redact `redact_event_id` with
+     * the reason `spiral_lost_write_redaction_reason()` (no other redaction
+     * carries it) through the normal send path (`Room::redact`), retry once
+     * if that send fails, then give up (only that one event can then come
+     * back, if the action that beat it is redacted later);
+     * - on `Refused`, tell the person their move didn't count.
+     *
+     * Pending writes live in memory only: a write lost before the process
+     * died or the post was opened again is never settled, neither sent again
+     * nor redacted (the accepted limit).
+     *
+     * Lost means another action came first at the write's `seq` in room order
+     * (D18). A member of a lost write is overridden when a later write of
+     * this user (pending with a higher `seq`, or kept after it, from any
+     * device) writes on its path, above it or below it, two `incr` or two
+     * `listAppend` on one path excepted. Every member overridden: superseded.
+     * Otherwise the write is sent again once, at the next `seq`, less its
+     * overridden members, when the whole of it means the same on the new
+     * state: every member writes into the user's own `by.<user>` namespace (a
+     * vote keyed by the voter), or is an `incr` of a number or of nothing or a
+     * `listAppend` to a list or to nothing. A write with anything else on a
+     * shared path is a turn (a chess move sets `at`): refused, never sent in
+     * part, even when that member is overridden; so is a resend that loses
+     * again.
+     *
+     * A resend pings nobody, and the lost event is redacted, so whom the lost
+     * write mentioned had their push but no longer shows in `awaiting_reply`:
+     * accepted, so that no one is pinged twice for one move.
+     *
+     * `Landed` can turn out wrong: an action that beat the write may arrive
+     * after the answer (room order is `origin_server_ts`, then the event ID).
+     * The write is then dropped as D18 drops any, and nothing is sent again
+     * or shown.
+     */
+    func settleOwnWrite(eventId: String, write: SpiralPendingWrite, pending: [SpiralPendingWrite]) throws  -> SpiralWriteOutcome
+    
+    /**
+     * What becomes of this user's `write` if its own event is back, found by
+     * the transaction ID it was sent under (`write.transaction_id`): from the
+     * live feed or a relations read alike. None while no event of it is held:
+     * keep the write as it is.
+     *
+     * Ask it, after absorbing, for every write on the way whose event ID the
+     * app doesn't know: a send still under way (its event came back before
+     * its answer), and one that `Room::send_raw_returning_event_id` said may
+     * have been sent (`RawSendError::MaybeSent`) and is sent again later. A
+     * write whose event ID the app knows is asked about with
+     * `settle_own_write`, which this answers alike; ask once per event ID
+     * either way. A write the app let go (refused, or failed for good) is not
+     * asked about: its event, should one land, counts as the room holds it.
+     *
+     * The event is the first in room order of this user's actions that carry
+     * the ID (`unsigned.transaction_id`, which the server shows only to the
+     * device that sent it: `SpiralParsedAction::transaction_id`). The write
+     * is known by `event_id` from now on: stop sending it again; a send of
+     * it still under way changes nothing when it answers (the same event, or
+     * a copy, which `settle_own_write` answers `Duplicate`). Then do as the
+     * outcome, `settle_own_write`'s for that event, says.
+     */
+    func settleReturnedWrite(write: SpiralPendingWrite, pending: [SpiralPendingWrite]) throws  -> SpiralReturnedWrite?
+    
+    /**
+     * The post as everything absorbed folds it, for a reader of `language`
+     * (a BCP 47 tag; its primary subtag picks the summary's line).
+     */
+    func snapshot(language: String)  -> SpiralAppPostSnapshot
+    
+    /**
+     * Whom a write by this user pushes, and its summary as it goes out (P6,
+     * W9 § 3.3 step 7, § 3.5, D16), decided here once: the app adds no rule
+     * of its own and sends the action with `spiral_build_action(…,
+     * summary_json, mentions)`.
+     *
+     * `summary_json` is the post's suggestion as it wrote it; `touched`
+     * whether the reader touched the post just now
+     * (`SpiralPostTouches::is_recent`); `joined` the room's joined people as
+     * the app counts them (this user is dropped here); `pending` this user's
+     * writes still on the way, with what each claimed.
+     *
+     * A name is mentioned when the summary's `notify_users` (a list of
+     * strings, else nobody, as every reader reads it) names it, it is
+     * joined, it is not this user, nobody pinged it who is still waiting for
+     * it to act, no write on the way mentions it, it is at most 255 bytes,
+     * once, and among the first 50, whatever `notify` says. Untouched,
+     * `notify_users` keeps only the senders of the moves after this user's
+     * newest that no write on the way answers (with no move of this user's
+     * known, every move so far); left with nobody it goes, and a `ping`
+     * goes as a `badge`. The summary otherwise goes out equal to the one
+     * given, as JSON; its keys are sorted.
+     *
+     * Keep `mentions` and `answers` on the write's `SpiralPendingWrite`:
+     * `answers` are only the moves no write on the way answers yet. A
+     * write that leaves without being resent (refused, superseded, gone)
+     * takes its answers with it: a later untouched write may then ping the
+     * same mover again, whose push the lost event already made. Accepted:
+     * rare, and a push to the mover the post named. Likewise a write that
+     * sorts before the move it answered (clock skew between homeservers)
+     * leaves that move after this user's newest, so later untouched writes
+     * may ping its mover again; with one homeserver today it is not fixed.
+     *
+     * Refused as `spiral_build_action` refuses it: a summary that is not a
+     * JSON object, nests deeper than 32 levels or breaks the number rule.
+     */
+    func writeSummary(summaryJson: String?, touched: Bool, joined: [String], pending: [SpiralPendingWrite]) throws  -> SpiralWriteSummary
+    
+}
+/**
+ * What one client knows of one post, and what it may write on it.
+ */
+open class SpiralAppPostState: SpiralAppPostStateProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_matrix_sdk_ffi_fn_clone_spiralapppoststate(self.handle, $0) }
+    }
+    /**
+     * A reader of the post `post_event_id` that knows nothing yet, for the
+     * user `own_user_id`, who writes on it.
+     */
+public convenience init(postEventId: String, ownUserId: String) {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_constructor_spiralapppoststate_new(
+        FfiConverterString.lower(postEventId),
+        FfiConverterString.lower(ownUserId),uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_matrix_sdk_ffi_fn_free_spiralapppoststate(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * Take raw events, whatever they are, in any order and any number of
+     * times. Whether anything changed, the post becoming cut included
+     * (`SpiralAppPostSnapshot::is_truncated`).
+     */
+open func absorb(rawEvents: [String]) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralapppoststate_absorb(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(rawEvents),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Other people's actions after this user's newest one, in room order:
+     * what a write by this user now answers (W9 § 3.5). Only actions the fold
+     * keeps (D18): one whose `seq` an earlier one spent is neither answered
+     * nor where this user stands.
+     */
+open func answerableAfterOwn() -> [SpiralActionRef]  {
+    return try!  FfiConverterSequenceTypeSpiralActionRef.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralapppoststate_answerable_after_own(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The state with this user's writes still on the way applied, as the fold
+     * will apply them: not one whose `seq` a known action already spent,
+     * which lands after it and is dropped (D18). A redacted action spends
+     * nothing, so a write on its `seq` is applied.
+     */
+open func echoState(pending: [SpiralPendingWrite])throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSpiralWriteRefusal_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralapppoststate_echo_state(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceTypeSpiralPendingWrite.lower(pending),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * When to read the post's relations: what happened at `now_s` seconds of
+     * the post's one monotonic clock (the one `SpiralPostTouches` are stamped
+     * with, which counts the time the phone sleeps; never the wall clock),
+     * and what the app does now. Each answer replaces the one
+     * before, so the app keeps at most one timer for the post:
+     * - `ReadNow`: cancel the timer, read the relations once, absorb what
+     * came, then tell `ReadSucceeded`; tell `ReadFailed` if the read failed.
+     * It comes only when no read is in flight.
+     * - `WakeAt`: at `at_s`, tell `Due`.
+     * - `Idle`: cancel the timer; a read in flight goes on.
+     *
+     * The rules, with the numbers, are the crate's (`ReadSchedule`): a
+     * refresh is up to 5 reads, the next 1 s later while numbers are missing
+     * or the reader wants reading and the known count grows; a post still
+     * partial after a refresh waits 30 s, doubling up to 10 min, before the
+     * next, and a live event's request waits it too; a failed read waits
+     * 2 s, doubling up to 1 min, before the next refresh, and until one read
+     * has succeeded it is read again by itself while a card shows the post;
+     * after a success a failed read keeps the verdict and the next request
+     * reads (the feed's or a live event's after that wait, the person's at
+     * once); one refresh runs and at most one waits; the person's request
+     * reads at once and starts the waits again, and between two reads of a
+     * refresh it makes the next read happen now; while nobody sees the post
+     * (`Hidden`) the feed asks for nothing and a refresh makes no more reads,
+     * and shown again it starts afresh.
+     *
+     * How fresh a post read in full stays is the feed's to say: it isn't
+     * read again until the feed tells `RefreshRequested` (e.g. the post back
+     * in view a minute after its last read), a live event leaves a hole, or
+     * the person asks.
+     */
+open func nextRead(nowS: Double, event: SpiralReadEvent) -> SpiralReadAction  {
+    return try!  FfiConverterTypeSpiralReadAction_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralapppoststate_next_read(
+            self.uniffiCloneHandle(),
+        FfiConverterDouble.lower(nowS),
+        FfiConverterTypeSpiralReadEvent_lower(event),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Check a write by this user against everything known and their own
+     * writes still on the way (`pending`, oldest first, each with the `seq`
+     * it was sent with); it is numbered after the highest `seq` known or
+     * pending. Whether the post may be written on at all
+     * (`SpiralAppPostSnapshot::is_ready`, a read that failed) is the app's to
+     * ask first.
+     *
+     * Send the action under the returned `transaction_id`, on the first send
+     * and on every try of the app's own, and keep the ID on the write's
+     * `SpiralPendingWrite`. The write stays pending while the send's tries
+     * run; only a send that still fails takes it back.
+     */
+open func prepareWrite(opJson: String, pending: [SpiralPendingWrite])throws  -> SpiralPreparedWrite  {
+    return try  FfiConverterTypeSpiralPreparedWrite_lift(try rustCallWithError(FfiConverterTypeSpiralWriteRefusal_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralapppoststate_prepare_write(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(opJson),
+        FfiConverterSequenceTypeSpiralPendingWrite.lower(pending),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What a card may say of the reads: `NotRead` (loading), `Failed` (every
+     * read failed: the failed card with Retry), `Read` (show the snapshot;
+     * a later failed read doesn't change it and isn't read again by itself).
+     */
+open func readVerdict() -> SpiralReadVerdict  {
+    return try!  FfiConverterTypeSpiralReadVerdict_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralapppoststate_read_verdict(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What becomes of this user's `write` now that its own event `event_id`
+     * is back, from the live feed or a relations read alike. Decided here
+     * whole: the app adds no rule of its own about when a write lost.
+     *
+     * The app's part:
+     * - absorb the event first, ask once per event ID, then let the write go;
+     * - pass `pending`: the user's other writes still on the way, oldest
+     * first, without this one;
+     * - keep `is_resend` with each pending write for as long as it keeps it;
+     * - on `Resend`, put `write` in the lost write's place among the pending
+     * writes, redact `redact_event_id` FIRST, then send `content_json`
+     * exactly as it is (the app builds nothing: no mentions, the summary
+     * decided here) under `transaction_id`, through
+     * `Room::send_raw_returning_event_id`, which retries under it; a send
+     * that still fails is the move that didn't count. Redact first: the
+     * send's retries can take minutes, and a redaction queued behind them is
+     * never sent if the post closes meanwhile;
+     * - on `Resend`, `Refused` and `Superseded`, redact `redact_event_id` with
+     * the reason `spiral_lost_write_redaction_reason()` (no other redaction
+     * carries it) through the normal send path (`Room::redact`), retry once
+     * if that send fails, then give up (only that one event can then come
+     * back, if the action that beat it is redacted later);
+     * - on `Refused`, tell the person their move didn't count.
+     *
+     * Pending writes live in memory only: a write lost before the process
+     * died or the post was opened again is never settled, neither sent again
+     * nor redacted (the accepted limit).
+     *
+     * Lost means another action came first at the write's `seq` in room order
+     * (D18). A member of a lost write is overridden when a later write of
+     * this user (pending with a higher `seq`, or kept after it, from any
+     * device) writes on its path, above it or below it, two `incr` or two
+     * `listAppend` on one path excepted. Every member overridden: superseded.
+     * Otherwise the write is sent again once, at the next `seq`, less its
+     * overridden members, when the whole of it means the same on the new
+     * state: every member writes into the user's own `by.<user>` namespace (a
+     * vote keyed by the voter), or is an `incr` of a number or of nothing or a
+     * `listAppend` to a list or to nothing. A write with anything else on a
+     * shared path is a turn (a chess move sets `at`): refused, never sent in
+     * part, even when that member is overridden; so is a resend that loses
+     * again.
+     *
+     * A resend pings nobody, and the lost event is redacted, so whom the lost
+     * write mentioned had their push but no longer shows in `awaiting_reply`:
+     * accepted, so that no one is pinged twice for one move.
+     *
+     * `Landed` can turn out wrong: an action that beat the write may arrive
+     * after the answer (room order is `origin_server_ts`, then the event ID).
+     * The write is then dropped as D18 drops any, and nothing is sent again
+     * or shown.
+     */
+open func settleOwnWrite(eventId: String, write: SpiralPendingWrite, pending: [SpiralPendingWrite])throws  -> SpiralWriteOutcome  {
+    return try  FfiConverterTypeSpiralWriteOutcome_lift(try rustCallWithError(FfiConverterTypeSpiralWriteRefusal_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralapppoststate_settle_own_write(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(eventId),
+        FfiConverterTypeSpiralPendingWrite_lower(write),
+        FfiConverterSequenceTypeSpiralPendingWrite.lower(pending),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What becomes of this user's `write` if its own event is back, found by
+     * the transaction ID it was sent under (`write.transaction_id`): from the
+     * live feed or a relations read alike. None while no event of it is held:
+     * keep the write as it is.
+     *
+     * Ask it, after absorbing, for every write on the way whose event ID the
+     * app doesn't know: a send still under way (its event came back before
+     * its answer), and one that `Room::send_raw_returning_event_id` said may
+     * have been sent (`RawSendError::MaybeSent`) and is sent again later. A
+     * write whose event ID the app knows is asked about with
+     * `settle_own_write`, which this answers alike; ask once per event ID
+     * either way. A write the app let go (refused, or failed for good) is not
+     * asked about: its event, should one land, counts as the room holds it.
+     *
+     * The event is the first in room order of this user's actions that carry
+     * the ID (`unsigned.transaction_id`, which the server shows only to the
+     * device that sent it: `SpiralParsedAction::transaction_id`). The write
+     * is known by `event_id` from now on: stop sending it again; a send of
+     * it still under way changes nothing when it answers (the same event, or
+     * a copy, which `settle_own_write` answers `Duplicate`). Then do as the
+     * outcome, `settle_own_write`'s for that event, says.
+     */
+open func settleReturnedWrite(write: SpiralPendingWrite, pending: [SpiralPendingWrite])throws  -> SpiralReturnedWrite?  {
+    return try  FfiConverterOptionTypeSpiralReturnedWrite.lift(try rustCallWithError(FfiConverterTypeSpiralWriteRefusal_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralapppoststate_settle_returned_write(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralPendingWrite_lower(write),
+        FfiConverterSequenceTypeSpiralPendingWrite.lower(pending),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The post as everything absorbed folds it, for a reader of `language`
+     * (a BCP 47 tag; its primary subtag picks the summary's line).
+     */
+open func snapshot(language: String) -> SpiralAppPostSnapshot  {
+    return try!  FfiConverterTypeSpiralAppPostSnapshot_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralapppoststate_snapshot(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(language),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Whom a write by this user pushes, and its summary as it goes out (P6,
+     * W9 § 3.3 step 7, § 3.5, D16), decided here once: the app adds no rule
+     * of its own and sends the action with `spiral_build_action(…,
+     * summary_json, mentions)`.
+     *
+     * `summary_json` is the post's suggestion as it wrote it; `touched`
+     * whether the reader touched the post just now
+     * (`SpiralPostTouches::is_recent`); `joined` the room's joined people as
+     * the app counts them (this user is dropped here); `pending` this user's
+     * writes still on the way, with what each claimed.
+     *
+     * A name is mentioned when the summary's `notify_users` (a list of
+     * strings, else nobody, as every reader reads it) names it, it is
+     * joined, it is not this user, nobody pinged it who is still waiting for
+     * it to act, no write on the way mentions it, it is at most 255 bytes,
+     * once, and among the first 50, whatever `notify` says. Untouched,
+     * `notify_users` keeps only the senders of the moves after this user's
+     * newest that no write on the way answers (with no move of this user's
+     * known, every move so far); left with nobody it goes, and a `ping`
+     * goes as a `badge`. The summary otherwise goes out equal to the one
+     * given, as JSON; its keys are sorted.
+     *
+     * Keep `mentions` and `answers` on the write's `SpiralPendingWrite`:
+     * `answers` are only the moves no write on the way answers yet. A
+     * write that leaves without being resent (refused, superseded, gone)
+     * takes its answers with it: a later untouched write may then ping the
+     * same mover again, whose push the lost event already made. Accepted:
+     * rare, and a push to the mover the post named. Likewise a write that
+     * sorts before the move it answered (clock skew between homeservers)
+     * leaves that move after this user's newest, so later untouched writes
+     * may ping its mover again; with one homeserver today it is not fixed.
+     *
+     * Refused as `spiral_build_action` refuses it: a summary that is not a
+     * JSON object, nests deeper than 32 levels or breaks the number rule.
+     */
+open func writeSummary(summaryJson: String?, touched: Bool, joined: [String], pending: [SpiralPendingWrite])throws  -> SpiralWriteSummary  {
+    return try  FfiConverterTypeSpiralWriteSummary_lift(try rustCallWithError(FfiConverterTypeSpiralWriteRefusal_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralapppoststate_write_summary(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(summaryJson),
+        FfiConverterBool.lower(touched),
+        FfiConverterSequenceString.lower(joined),
+        FfiConverterSequenceTypeSpiralPendingWrite.lower(pending),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAppPostState: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SpiralAppPostState
+
+    public static func lift(_ handle: UInt64) throws -> SpiralAppPostState {
+        return SpiralAppPostState(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SpiralAppPostState) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAppPostState {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SpiralAppPostState, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAppPostState_lift(_ handle: UInt64) throws -> SpiralAppPostState {
+    return try FfiConverterTypeSpiralAppPostState.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAppPostState_lower(_ value: SpiralAppPostState) -> UInt64 {
+    return FfiConverterTypeSpiralAppPostState.lower(value)
+}
+
+
+
+
+
+
+/**
+ * One store of the chat's call translation, step by step, as iOS does it: a
+ * new tool answered `Duplicate` is an edit of the one armed meanwhile, an
+ * edit answered `ReplacedGone` arms a new one. Translation off reads the
+ * room again once its tools are off: one armed or edited meanwhile on
+ * another device is turned off too, and if a last read still shows one the
+ * store fails, so the device never says off while a tool runs. A failed
+ * read, a failed turn-off, or an own one that can't be turned off (no id,
+ * or params this build can't read) fails it too.
+ *
+ * How to use it: `start()`, then perform each step and give its answer to
+ * the method the step names, until `Store`, `AiNotAllowed` or `Failed`. One
+ * store at a time per chat; an answer out of turn fails the store.
+ */
+public protocol SpiralCallTranslationWriteProtocol: AnyObject, Sendable {
+    
+    /**
+     * How the arm went.
+     */
+    func armed(arm: SpiralCallTranslationArm)  -> SpiralCallTranslationStep
+    
+    /**
+     * The answer to the `Disable` (`DELETE …/tools/{tool_id}`), as it came:
+     * `status` is the HTTP status, `0` when none came, and `body` what came
+     * with it, empty if nothing. Rust reads it: only `{"status": "applied",
+     * "action_log_id": …}` is off (the backend's turn-off is idempotent, so a
+     * tool already off answers that too); anything else, `202
+     * awaiting_consent`, any `404`, `403`, `422`, `5xx` or no answer, is not.
+     *
+     * The next step is the next `Disable`, the arm or the store. When
+     * turning translation off, a turn-off that isn't off fails the store and
+     * nothing is written to the device: the tools turned off before stay
+     * off, the rest stay armed, and the next read shows them; a retry reads
+     * the room again. Turning it on first turns off own tools with a blank
+     * language, best effort: one that isn't off is skipped.
+     */
+    func disabled(status: UInt16, body: String)  -> SpiralCallTranslationStep
+    
+    /**
+     * The room's read, `None` when it failed, and the device's listening
+     * language for the chat.
+     */
+    func roomRead(roomTools: SpiralRoomTools?, listenLanguage: String?)  -> SpiralCallTranslationStep
+    
+    /**
+     * The first step: always `ReadRoom`.
+     */
+    func start()  -> SpiralCallTranslationStep
+    
+}
+/**
+ * One store of the chat's call translation, step by step, as iOS does it: a
+ * new tool answered `Duplicate` is an edit of the one armed meanwhile, an
+ * edit answered `ReplacedGone` arms a new one. Translation off reads the
+ * room again once its tools are off: one armed or edited meanwhile on
+ * another device is turned off too, and if a last read still shows one the
+ * store fails, so the device never says off while a tool runs. A failed
+ * read, a failed turn-off, or an own one that can't be turned off (no id,
+ * or params this build can't read) fails it too.
+ *
+ * How to use it: `start()`, then perform each step and give its answer to
+ * the method the step names, until `Store`, `AiNotAllowed` or `Failed`. One
+ * store at a time per chat; an answer out of turn fails the store.
+ */
+open class SpiralCallTranslationWrite: SpiralCallTranslationWriteProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_matrix_sdk_ffi_fn_clone_spiralcalltranslationwrite(self.handle, $0) }
+    }
+    /**
+     * A store of `wanted`. Its `agent_id` is the picked own agent, if any:
+     * the room's read decides, and a pick that isn't among the room's own
+     * agents, or none, is the first own agent in the room. Its language is
+     * trimmed; a blank one with translation on fails.
+     */
+public convenience init(wanted: SpiralCallTranslationTool) {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_constructor_spiralcalltranslationwrite_new(
+        FfiConverterTypeSpiralCallTranslationTool_lower(wanted),uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_matrix_sdk_ffi_fn_free_spiralcalltranslationwrite(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * How the arm went.
+     */
+open func armed(arm: SpiralCallTranslationArm) -> SpiralCallTranslationStep  {
+    return try!  FfiConverterTypeSpiralCallTranslationStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcalltranslationwrite_armed(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralCallTranslationArm_lower(arm),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The answer to the `Disable` (`DELETE …/tools/{tool_id}`), as it came:
+     * `status` is the HTTP status, `0` when none came, and `body` what came
+     * with it, empty if nothing. Rust reads it: only `{"status": "applied",
+     * "action_log_id": …}` is off (the backend's turn-off is idempotent, so a
+     * tool already off answers that too); anything else, `202
+     * awaiting_consent`, any `404`, `403`, `422`, `5xx` or no answer, is not.
+     *
+     * The next step is the next `Disable`, the arm or the store. When
+     * turning translation off, a turn-off that isn't off fails the store and
+     * nothing is written to the device: the tools turned off before stay
+     * off, the rest stay armed, and the next read shows them; a retry reads
+     * the room again. Turning it on first turns off own tools with a blank
+     * language, best effort: one that isn't off is skipped.
+     */
+open func disabled(status: UInt16, body: String) -> SpiralCallTranslationStep  {
+    return try!  FfiConverterTypeSpiralCallTranslationStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcalltranslationwrite_disabled(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt16.lower(status),
+        FfiConverterString.lower(body),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The room's read, `None` when it failed, and the device's listening
+     * language for the chat.
+     */
+open func roomRead(roomTools: SpiralRoomTools?, listenLanguage: String?) -> SpiralCallTranslationStep  {
+    return try!  FfiConverterTypeSpiralCallTranslationStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcalltranslationwrite_room_read(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionTypeSpiralRoomTools.lower(roomTools),
+        FfiConverterOptionString.lower(listenLanguage),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The first step: always `ReadRoom`.
+     */
+open func start() -> SpiralCallTranslationStep  {
+    return try!  FfiConverterTypeSpiralCallTranslationStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcalltranslationwrite_start(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallTranslationWrite: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SpiralCallTranslationWrite
+
+    public static func lift(_ handle: UInt64) throws -> SpiralCallTranslationWrite {
+        return SpiralCallTranslationWrite(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SpiralCallTranslationWrite) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallTranslationWrite {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SpiralCallTranslationWrite, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTranslationWrite_lift(_ handle: UInt64) throws -> SpiralCallTranslationWrite {
+    return try FfiConverterTypeSpiralCallTranslationWrite.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTranslationWrite_lower(_ value: SpiralCallTranslationWrite) -> UInt64 {
+    return FfiConverterTypeSpiralCallTranslationWrite.lower(value)
+}
+
+
+
+
+
+
+/**
+ * A catalogue read in the reader's languages. It never changes: a new
+ * `index.json` is a new one.
+ */
+public protocol SpiralCatalogProtocol: AnyObject, Sendable {
+    
+    /**
+     * The introduction's three, left, middle, right: dots, the who's-it
+     * wheel and sea battle, each a shelf doesn't hold replaced by the next
+     * template the shelves hold.
+     */
+    func introduction()  -> [SpiralCatalogItem]
+    
+    /**
+     * Every template this build runs, in the catalogue's order.
+     */
+    func items()  -> [SpiralCatalogItem]
+    
+    /**
+     * The «New» slider: what the catalogue lists as new, in its order, only
+     * templates a shelf holds. Shown over the shelves only, not over a
+     * chosen shelf or a search.
+     */
+    func newItems()  -> [SpiralCatalogItem]
+    
+    /**
+     * What a catalogue link's template id is to this build.
+     */
+    func resolve(id: String)  -> SpiralCatalogResolution
+    
+    /**
+     * What a search finds: templates whose title or description, or the
+     * title of a shelf they are on, holds `query`, case and diacritics
+     * aside; only on the shelf `section_id` (the chosen chip) when it names
+     * one, else on every shelf in the order `sections(people)` gives; each
+     * template once. `None` when the query is no search (blank): show the
+     * shelves, or the chosen one. An empty list found nothing.
+     */
+    func search(query: String, people: UInt32?, sectionId: String?)  -> [SpiralCatalogItem]?
+    
+    /**
+     * The shelves, as a room of `people` (joined people, agents aside) sees
+     * them: in a room of two the «two» shelf first, in any other the
+     * «decide» one, the rest in the catalogue's order. `None` or `0` is an
+     * unknown count: the catalogue's order. Order them once per open, so
+     * shelves never move under a reader.
+     */
+    func sections(people: UInt32?)  -> [SpiralCatalogSection]
+    
+    /**
+     * The titles to keep, in every language, of every template the
+     * catalogue lists (those this build can't run too): store this text
+     * after each catalogue read and give it to
+     * `spiral_catalog_template_title`.
+     */
+    func titlesJson()  -> String
+    
+}
+/**
+ * A catalogue read in the reader's languages. It never changes: a new
+ * `index.json` is a new one.
+ */
+open class SpiralCatalog: SpiralCatalogProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_matrix_sdk_ffi_fn_clone_spiralcatalog(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_matrix_sdk_ffi_fn_free_spiralcatalog(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * The introduction's three, left, middle, right: dots, the who's-it
+     * wheel and sea battle, each a shelf doesn't hold replaced by the next
+     * template the shelves hold.
+     */
+open func introduction() -> [SpiralCatalogItem]  {
+    return try!  FfiConverterSequenceTypeSpiralCatalogItem.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcatalog_introduction(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Every template this build runs, in the catalogue's order.
+     */
+open func items() -> [SpiralCatalogItem]  {
+    return try!  FfiConverterSequenceTypeSpiralCatalogItem.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcatalog_items(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The «New» slider: what the catalogue lists as new, in its order, only
+     * templates a shelf holds. Shown over the shelves only, not over a
+     * chosen shelf or a search.
+     */
+open func newItems() -> [SpiralCatalogItem]  {
+    return try!  FfiConverterSequenceTypeSpiralCatalogItem.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcatalog_new_items(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What a catalogue link's template id is to this build.
+     */
+open func resolve(id: String) -> SpiralCatalogResolution  {
+    return try!  FfiConverterTypeSpiralCatalogResolution_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcatalog_resolve(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What a search finds: templates whose title or description, or the
+     * title of a shelf they are on, holds `query`, case and diacritics
+     * aside; only on the shelf `section_id` (the chosen chip) when it names
+     * one, else on every shelf in the order `sections(people)` gives; each
+     * template once. `None` when the query is no search (blank): show the
+     * shelves, or the chosen one. An empty list found nothing.
+     */
+open func search(query: String, people: UInt32?, sectionId: String?) -> [SpiralCatalogItem]?  {
+    return try!  FfiConverterOptionSequenceTypeSpiralCatalogItem.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcatalog_search(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(query),
+        FfiConverterOptionUInt32.lower(people),
+        FfiConverterOptionString.lower(sectionId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The shelves, as a room of `people` (joined people, agents aside) sees
+     * them: in a room of two the «two» shelf first, in any other the
+     * «decide» one, the rest in the catalogue's order. `None` or `0` is an
+     * unknown count: the catalogue's order. Order them once per open, so
+     * shelves never move under a reader.
+     */
+open func sections(people: UInt32?) -> [SpiralCatalogSection]  {
+    return try!  FfiConverterSequenceTypeSpiralCatalogSection.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcatalog_sections(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionUInt32.lower(people),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The titles to keep, in every language, of every template the
+     * catalogue lists (those this build can't run too): store this text
+     * after each catalogue read and give it to
+     * `spiral_catalog_template_title`.
+     */
+open func titlesJson() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcatalog_titles_json(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCatalog: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SpiralCatalog
+
+    public static func lift(_ handle: UInt64) throws -> SpiralCatalog {
+        return SpiralCatalog(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SpiralCatalog) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCatalog {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SpiralCatalog, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCatalog_lift(_ handle: UInt64) throws -> SpiralCatalog {
+    return try FfiConverterTypeSpiralCatalog.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCatalog_lower(_ value: SpiralCatalog) -> UInt64 {
+    return FfiConverterTypeSpiralCatalog.lower(value)
+}
+
+
+
+
+
+
+/**
  * A type-filtered view over one room's event cache.
  */
 public protocol SpiralEventObserverProtocol: AnyObject, Sendable {
@@ -19237,6 +21477,1716 @@ public func FfiConverterTypeSpiralEventObserver_lift(_ handle: UInt64) throws ->
 #endif
 public func FfiConverterTypeSpiralEventObserver_lower(_ value: SpiralEventObserver) -> UInt64 {
     return FfiConverterTypeSpiralEventObserver.lower(value)
+}
+
+
+
+
+
+
+/**
+ * The feed's merge core. Each call is one atomic step.
+ */
+public protocol SpiralFeedCoreProtocol: AnyObject, Sendable {
+    
+    /**
+     * The runner of effects was replaced: nothing it had will be answered.
+     * Call once the new runner is ready.
+     */
+    func abandonRequests() 
+    
+    /**
+     * Posts read above the top of Latest that don't move it: for the pill.
+     */
+    func addNewPosts(ids: [String]) 
+    
+    /**
+     * `false` when a like of the post is on its way already.
+     */
+    func beginLike(post: String)  -> Bool
+    
+    /**
+     * The pill was tapped, or Latest was read from its top.
+     */
+    func clearNewPosts() 
+    
+    /**
+     * A comment's values.
+     */
+    func comment(id: String)  -> SpiralCommentValues?
+    
+    /**
+     * The person gave up on a failed comment. `false` when it isn't a failed
+     * one.
+     */
+    func discardComment(key: String)  -> Bool
+    
+    /**
+     * The person gave up on a failed post. `false` when it isn't a failed
+     * one.
+     */
+    func discardPost(key: String)  -> Bool
+    
+    /**
+     * The like ended.
+     */
+    func endLike(post: String, outcome: SpiralLikeOutcome) 
+    
+    /**
+     * The answer to `ReadBadge`: `read` when the count was read.
+     */
+    func finishBadge(ticket: UInt64, read: Bool) 
+    
+    /**
+     * The answer to `CreateComment`.
+     */
+    func finishCreateComment(ticket: UInt64, answer: SpiralCreateCommentAnswer) 
+    
+    /**
+     * The answer to `CreatePost`.
+     */
+    func finishCreatePost(ticket: UInt64, answer: SpiralCreatePostAnswer) 
+    
+    /**
+     * The end of `ReadList`: `answerer` turns the read into the answer with
+     * what the list holds, and it is written, all in one step. A ticket
+     * answered already, or of before `forget`, calls nothing and writes
+     * nothing. A `Read` answer is written as `set_list` writes a page, so it
+     * may ask for the list's badge again (`ReadBadge`) in the same step.
+     */
+    func finishList(ticket: UInt64, answerer: SpiralFeedListAnswerer) 
+    
+    /**
+     * The answer to `ReadPost`.
+     */
+    func finishPost(ticket: UInt64, answer: SpiralPostAnswer) 
+    
+    /**
+     * The session's feed screens start anew: nothing of before is held, and
+     * nothing it asked for that wasn't delivered will be.
+     */
+    func forget() 
+    
+    /**
+     * A like of the post is on its way.
+     */
+    func isLikeInFlight(post: String)  -> Bool
+    
+    /**
+     * A list as read; `None` before it was.
+     */
+    func list(list: SpiralFeedList)  -> SpiralFeedListView?
+    
+    /**
+     * What the pill shows, at most 99.
+     */
+    func newPostsCount()  -> UInt32
+    
+    /**
+     * The comments on their way, of every post, oldest first.
+     */
+    func pendingComments()  -> [SpiralPendingComment]
+    
+    /**
+     * The posts on their way, newest first.
+     */
+    func pendingPosts()  -> [SpiralPendingPost]
+    
+    /**
+     * A post's values.
+     */
+    func post(id: String)  -> SpiralPostValues?
+    
+    /**
+     * The person publishes the draft with this key.
+     */
+    func publish(key: String) 
+    
+    /**
+     * The person deleted a comment.
+     */
+    func removeComment(comment: String, post: String) 
+    
+    /**
+     * The person deleted their post.
+     */
+    func removePost(post: String) 
+    
+    /**
+     * The edit of a failed post was given up: the row under `from` goes back
+     * under `original`. `false` when the row is gone or on its way.
+     */
+    func restorePost(original: String, from: String)  -> Bool
+    
+    /**
+     * Retry a failed comment: the same key. `false` when it isn't a failed
+     * one.
+     */
+    func retryComment(key: String)  -> Bool
+    
+    /**
+     * Retry a failed post: the same key. `false` when it isn't a failed one.
+     */
+    func retryPost(key: String)  -> Bool
+    
+    /**
+     * The person changed the text of a failed post: the key the text is
+     * under from now on, `new_key` (a fresh one) when the old one was sent.
+     * Then `publish` with it, or keep the draft under it: if the draft holds
+     * `key`, save the new text under the returned key yourself, at once (no
+     * effect moves it). A call from inside a sink or a
+     * view's refresh changes nothing and returns `key`: never send an edited
+     * text under it then.
+     */
+    func revisePost(key: String, newKey: String)  -> String
+    
+    /**
+     * The person sends a comment.
+     */
+    func sendComment(key: String, post: String) 
+    
+    /**
+     * The person hid the post or shows it again, and the server said yes.
+     */
+    func setHidden(post: String, hidden: Bool) 
+    
+    /**
+     * The like as the app shows it before the server's answer.
+     */
+    func setLikes(post: String, likes: SpiralLikes) 
+    
+    /**
+     * A list the app read on its own (the first page, or one appended),
+     * with its posts, in one step. A change while the list was off screen
+     * stays marked: the page may be from before it, and only a read the core
+     * starts clears the mark. Such a page set its badge from before the
+     * change, so the core may ask for the badge again (`ReadBadge`): the
+     * step's effects go to the sink like any other step's.
+     */
+    func setList(list: SpiralFeedList, values: SpiralFeedListValues, posts: [SpiralPostValues]) 
+    
+    /**
+     * A screen shows the list; `owner` is the app's number for the screen.
+     */
+    func showList(list: SpiralFeedList, owner: UInt64) 
+    
+    /**
+     * A screen shows the post on its own.
+     */
+    func showPost(post: String, owner: UInt64) 
+    
+    /**
+     * The line at the top of the feed's screens.
+     */
+    func status()  -> SpiralSyncStatus?
+    
+    /**
+     * A screen no longer shows the list.
+     */
+    func stopShowingList(list: SpiralFeedList, owner: UInt64) 
+    
+    /**
+     * A screen no longer shows the post.
+     */
+    func stopShowingPost(post: String, owner: UInt64) 
+    
+    /**
+     * The view now, then each change, until the handle is dropped (a change
+     * already being told when it is dropped may still arrive). Refused from
+     * inside a step (an answerer or a writer).
+     */
+    func subscribe(view: SpiralFeedView, listener: SpiralFeedListener) throws  -> TaskHandle
+    
+    /**
+     * Posts as a read gave them; their content goes into the app's map
+     * first. What the stream said since wins.
+     */
+    func upsert(posts: [SpiralPostValues]) 
+    
+    /**
+     * Comments as a read gave them.
+     */
+    func upsertComments(comments: [SpiralCommentValues]) 
+    
+}
+/**
+ * The feed's merge core. Each call is one atomic step.
+ */
+open class SpiralFeedCore: SpiralFeedCoreProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_matrix_sdk_ffi_fn_clone_spiralfeedcore(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_matrix_sdk_ffi_fn_free_spiralfeedcore(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * The runner of effects was replaced: nothing it had will be answered.
+     * Call once the new runner is ready.
+     */
+open func abandonRequests()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_abandon_requests(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Posts read above the top of Latest that don't move it: for the pill.
+     */
+open func addNewPosts(ids: [String])  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_add_new_posts(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(ids),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * `false` when a like of the post is on its way already.
+     */
+open func beginLike(post: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_begin_like(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(post),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The pill was tapped, or Latest was read from its top.
+     */
+open func clearNewPosts()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_clear_new_posts(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * A comment's values.
+     */
+open func comment(id: String) -> SpiralCommentValues?  {
+    return try!  FfiConverterOptionTypeSpiralCommentValues.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_comment(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The person gave up on a failed comment. `false` when it isn't a failed
+     * one.
+     */
+open func discardComment(key: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_discard_comment(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(key),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The person gave up on a failed post. `false` when it isn't a failed
+     * one.
+     */
+open func discardPost(key: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_discard_post(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(key),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The like ended.
+     */
+open func endLike(post: String, outcome: SpiralLikeOutcome)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_end_like(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(post),
+        FfiConverterTypeSpiralLikeOutcome_lower(outcome),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The answer to `ReadBadge`: `read` when the count was read.
+     */
+open func finishBadge(ticket: UInt64, read: Bool)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_finish_badge(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(ticket),
+        FfiConverterBool.lower(read),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The answer to `CreateComment`.
+     */
+open func finishCreateComment(ticket: UInt64, answer: SpiralCreateCommentAnswer)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_finish_create_comment(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(ticket),
+        FfiConverterTypeSpiralCreateCommentAnswer_lower(answer),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The answer to `CreatePost`.
+     */
+open func finishCreatePost(ticket: UInt64, answer: SpiralCreatePostAnswer)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_finish_create_post(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(ticket),
+        FfiConverterTypeSpiralCreatePostAnswer_lower(answer),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The end of `ReadList`: `answerer` turns the read into the answer with
+     * what the list holds, and it is written, all in one step. A ticket
+     * answered already, or of before `forget`, calls nothing and writes
+     * nothing. A `Read` answer is written as `set_list` writes a page, so it
+     * may ask for the list's badge again (`ReadBadge`) in the same step.
+     */
+open func finishList(ticket: UInt64, answerer: SpiralFeedListAnswerer)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_finish_list(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(ticket),
+        FfiConverterCallbackInterfaceSpiralFeedListAnswerer_lower(answerer),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The answer to `ReadPost`.
+     */
+open func finishPost(ticket: UInt64, answer: SpiralPostAnswer)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_finish_post(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(ticket),
+        FfiConverterTypeSpiralPostAnswer_lower(answer),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The session's feed screens start anew: nothing of before is held, and
+     * nothing it asked for that wasn't delivered will be.
+     */
+open func forget()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_forget(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * A like of the post is on its way.
+     */
+open func isLikeInFlight(post: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_is_like_in_flight(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(post),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * A list as read; `None` before it was.
+     */
+open func list(list: SpiralFeedList) -> SpiralFeedListView?  {
+    return try!  FfiConverterOptionTypeSpiralFeedListView.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_list(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralFeedList_lower(list),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What the pill shows, at most 99.
+     */
+open func newPostsCount() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_new_posts_count(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The comments on their way, of every post, oldest first.
+     */
+open func pendingComments() -> [SpiralPendingComment]  {
+    return try!  FfiConverterSequenceTypeSpiralPendingComment.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_pending_comments(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The posts on their way, newest first.
+     */
+open func pendingPosts() -> [SpiralPendingPost]  {
+    return try!  FfiConverterSequenceTypeSpiralPendingPost.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_pending_posts(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * A post's values.
+     */
+open func post(id: String) -> SpiralPostValues?  {
+    return try!  FfiConverterOptionTypeSpiralPostValues.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_post(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The person publishes the draft with this key.
+     */
+open func publish(key: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_publish(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(key),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The person deleted a comment.
+     */
+open func removeComment(comment: String, post: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_remove_comment(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(comment),
+        FfiConverterString.lower(post),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The person deleted their post.
+     */
+open func removePost(post: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_remove_post(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(post),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The edit of a failed post was given up: the row under `from` goes back
+     * under `original`. `false` when the row is gone or on its way.
+     */
+open func restorePost(original: String, from: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_restore_post(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(original),
+        FfiConverterString.lower(from),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Retry a failed comment: the same key. `false` when it isn't a failed
+     * one.
+     */
+open func retryComment(key: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_retry_comment(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(key),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Retry a failed post: the same key. `false` when it isn't a failed one.
+     */
+open func retryPost(key: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_retry_post(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(key),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The person changed the text of a failed post: the key the text is
+     * under from now on, `new_key` (a fresh one) when the old one was sent.
+     * Then `publish` with it, or keep the draft under it: if the draft holds
+     * `key`, save the new text under the returned key yourself, at once (no
+     * effect moves it). A call from inside a sink or a
+     * view's refresh changes nothing and returns `key`: never send an edited
+     * text under it then.
+     */
+open func revisePost(key: String, newKey: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_revise_post(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(key),
+        FfiConverterString.lower(newKey),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The person sends a comment.
+     */
+open func sendComment(key: String, post: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_send_comment(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(key),
+        FfiConverterString.lower(post),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The person hid the post or shows it again, and the server said yes.
+     */
+open func setHidden(post: String, hidden: Bool)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_set_hidden(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(post),
+        FfiConverterBool.lower(hidden),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The like as the app shows it before the server's answer.
+     */
+open func setLikes(post: String, likes: SpiralLikes)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_set_likes(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(post),
+        FfiConverterTypeSpiralLikes_lower(likes),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * A list the app read on its own (the first page, or one appended),
+     * with its posts, in one step. A change while the list was off screen
+     * stays marked: the page may be from before it, and only a read the core
+     * starts clears the mark. Such a page set its badge from before the
+     * change, so the core may ask for the badge again (`ReadBadge`): the
+     * step's effects go to the sink like any other step's.
+     */
+open func setList(list: SpiralFeedList, values: SpiralFeedListValues, posts: [SpiralPostValues])  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_set_list(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralFeedList_lower(list),
+        FfiConverterTypeSpiralFeedListValues_lower(values),
+        FfiConverterSequenceTypeSpiralPostValues.lower(posts),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * A screen shows the list; `owner` is the app's number for the screen.
+     */
+open func showList(list: SpiralFeedList, owner: UInt64)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_show_list(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralFeedList_lower(list),
+        FfiConverterUInt64.lower(owner),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * A screen shows the post on its own.
+     */
+open func showPost(post: String, owner: UInt64)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_show_post(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(post),
+        FfiConverterUInt64.lower(owner),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The line at the top of the feed's screens.
+     */
+open func status() -> SpiralSyncStatus?  {
+    return try!  FfiConverterOptionTypeSpiralSyncStatus.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_status(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * A screen no longer shows the list.
+     */
+open func stopShowingList(list: SpiralFeedList, owner: UInt64)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_stop_showing_list(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralFeedList_lower(list),
+        FfiConverterUInt64.lower(owner),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * A screen no longer shows the post.
+     */
+open func stopShowingPost(post: String, owner: UInt64)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_stop_showing_post(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(post),
+        FfiConverterUInt64.lower(owner),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The view now, then each change, until the handle is dropped (a change
+     * already being told when it is dropped may still arrive). Refused from
+     * inside a step (an answerer or a writer).
+     */
+open func subscribe(view: SpiralFeedView, listener: SpiralFeedListener)throws  -> TaskHandle  {
+    return try  FfiConverterTypeTaskHandle_lift(try rustCallWithError(FfiConverterTypeClientError_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_subscribe(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralFeedView_lower(view),
+        FfiConverterCallbackInterfaceSpiralFeedListener_lower(listener),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Posts as a read gave them; their content goes into the app's map
+     * first. What the stream said since wins.
+     */
+open func upsert(posts: [SpiralPostValues])  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_upsert(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceTypeSpiralPostValues.lower(posts),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Comments as a read gave them.
+     */
+open func upsertComments(comments: [SpiralCommentValues])  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralfeedcore_upsert_comments(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceTypeSpiralCommentValues.lower(comments),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralFeedCore: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SpiralFeedCore
+
+    public static func lift(_ handle: UInt64) throws -> SpiralFeedCore {
+        return SpiralFeedCore(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SpiralFeedCore) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralFeedCore {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SpiralFeedCore, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFeedCore_lift(_ handle: UInt64) throws -> SpiralFeedCore {
+    return try FfiConverterTypeSpiralFeedCore.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFeedCore_lower(_ value: SpiralFeedCore) -> UInt64 {
+    return FfiConverterTypeSpiralFeedCore.lower(value)
+}
+
+
+
+
+
+
+/**
+ * The platform sync of one session.
+ */
+public protocol SpiralPlatformSyncProtocol: AnyObject, Sendable {
+    
+    /**
+     * The Agents tab's core.
+     */
+    func agents()  -> SpiralAgentsCore
+    
+    /**
+     * The feed's core.
+     */
+    func feed()  -> SpiralFeedCore
+    
+    /**
+     * The network came back: a wait for it ends now. Safe on every callback.
+     */
+    func retryNow() 
+    
+    /**
+     * The app came to the foreground, or left it.
+     */
+    func setForeground(foreground: Bool) 
+    
+    /**
+     * The app's language changed: the stream is opened anew in it.
+     */
+    func setLanguage(language: String?) 
+    
+    /**
+     * The session starts, after its stores; `in_background` opens nothing yet.
+     * A second start does nothing.
+     */
+    func start(inBackground: Bool) 
+    
+    /**
+     * The session's screens are gone (a sign-out, or an activity made
+     * anew): the stream closes. The position is kept, so a later `start`
+     * resumes.
+     *
+     * **On a sign-out this call is required**, before the logout request,
+     * then drop the object. The SDK keeps the tokens in memory after a
+     * logout, so the sync can't see a local sign-out by itself: without
+     * `stop()` its stream would go on telling that account's changes until
+     * the server ends it. (It does see a client that is gone, and a token
+     * the server rejected that no refresh mended.)
+     */
+    func stop() 
+    
+    /**
+     * The state now, then each change, until the handle is dropped (a change
+     * already being told when it is dropped may still arrive).
+     */
+    func subscribeState(listener: SpiralSyncStateListener)  -> TaskHandle
+    
+}
+/**
+ * The platform sync of one session.
+ */
+open class SpiralPlatformSync: SpiralPlatformSyncProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_matrix_sdk_ffi_fn_clone_spiralplatformsync(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_matrix_sdk_ffi_fn_free_spiralplatformsync(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * The Agents tab's core.
+     */
+open func agents() -> SpiralAgentsCore  {
+    return try!  FfiConverterTypeSpiralAgentsCore_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralplatformsync_agents(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The feed's core.
+     */
+open func feed() -> SpiralFeedCore  {
+    return try!  FfiConverterTypeSpiralFeedCore_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralplatformsync_feed(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The network came back: a wait for it ends now. Safe on every callback.
+     */
+open func retryNow()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralplatformsync_retry_now(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The app came to the foreground, or left it.
+     */
+open func setForeground(foreground: Bool)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralplatformsync_set_foreground(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(foreground),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The app's language changed: the stream is opened anew in it.
+     */
+open func setLanguage(language: String?)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralplatformsync_set_language(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(language),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The session starts, after its stores; `in_background` opens nothing yet.
+     * A second start does nothing.
+     */
+open func start(inBackground: Bool)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralplatformsync_start(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(inBackground),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The session's screens are gone (a sign-out, or an activity made
+     * anew): the stream closes. The position is kept, so a later `start`
+     * resumes.
+     *
+     * **On a sign-out this call is required**, before the logout request,
+     * then drop the object. The SDK keeps the tokens in memory after a
+     * logout, so the sync can't see a local sign-out by itself: without
+     * `stop()` its stream would go on telling that account's changes until
+     * the server ends it. (It does see a client that is gone, and a token
+     * the server rejected that no refresh mended.)
+     */
+open func stop()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralplatformsync_stop(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The state now, then each change, until the handle is dropped (a change
+     * already being told when it is dropped may still arrive).
+     */
+open func subscribeState(listener: SpiralSyncStateListener) -> TaskHandle  {
+    return try!  FfiConverterTypeTaskHandle_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralplatformsync_subscribe_state(
+            self.uniffiCloneHandle(),
+        FfiConverterCallbackInterfaceSpiralSyncStateListener_lower(listener),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPlatformSync: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SpiralPlatformSync
+
+    public static func lift(_ handle: UInt64) throws -> SpiralPlatformSync {
+        return SpiralPlatformSync(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SpiralPlatformSync) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPlatformSync {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SpiralPlatformSync, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPlatformSync_lift(_ handle: UInt64) throws -> SpiralPlatformSync {
+    return try FfiConverterTypeSpiralPlatformSync.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPlatformSync_lower(_ value: SpiralPlatformSync) -> UInt64 {
+    return FfiConverterTypeSpiralPlatformSync.lower(value)
+}
+
+
+
+
+
+
+/**
+ * Whether the reader asked (P6): the touches the host saw on one post's own
+ * view, and the post's haptics. One per post instance, so a pooled view's
+ * last touch never counts for the next post. The app's gesture recogniser
+ * records; the rules are the crate's.
+ *
+ * Times are seconds of a monotonic clock that counts the time the phone
+ * sleeps (on iOS `CLOCK_MONOTONIC`, the clock of `ContinuousClock`, in
+ * seconds since one fixed instant of it; on Android
+ * `SystemClock.elapsedRealtime()`; never the wall clock), the one touches are
+ * stamped with. A time that is not a finite
+ * number at or above zero is no time, and a clock that went back fails
+ * closed: a touch later than the time asked about is not recent.
+ */
+public protocol SpiralPostTouchesProtocol: AnyObject, Sendable {
+    
+    /**
+     * A buzz (`ui.haptic`) at `at_s`, within the crate's haptics bucket.
+     * Feel, not data: no touch needed.
+     */
+    func allowsHaptic(atS: Double)  -> Bool
+    
+    /**
+     * Take the screen (`ui.expand`) once for a recent touch newer than the
+     * last expand and the viewer's close; the next expand needs a new touch.
+     */
+    func consumeForExpand(atS: Double)  -> Bool
+    
+    /**
+     * Whether the reader touched the post in the 5 s up to and including
+     * `at_s`: what a write's `touched` is
+     * (`SpiralAppPostState::write_summary`).
+     */
+    func isRecent(atS: Double)  -> Bool
+    
+    /**
+     * The reader touched the post at `at_s`. Ignored at a time that is no
+     * time.
+     */
+    func record(atS: Double) 
+    
+    /**
+     * The touch turned out to scroll the list, not the post.
+     */
+    func revoke() 
+    
+    /**
+     * The viewer closed at `at_s`: nothing touched at or before then opens
+     * the screen again. At a time that is no time, every touch so far.
+     */
+    func viewerClosed(atS: Double) 
+    
+}
+/**
+ * Whether the reader asked (P6): the touches the host saw on one post's own
+ * view, and the post's haptics. One per post instance, so a pooled view's
+ * last touch never counts for the next post. The app's gesture recogniser
+ * records; the rules are the crate's.
+ *
+ * Times are seconds of a monotonic clock that counts the time the phone
+ * sleeps (on iOS `CLOCK_MONOTONIC`, the clock of `ContinuousClock`, in
+ * seconds since one fixed instant of it; on Android
+ * `SystemClock.elapsedRealtime()`; never the wall clock), the one touches are
+ * stamped with. A time that is not a finite
+ * number at or above zero is no time, and a clock that went back fails
+ * closed: a touch later than the time asked about is not recent.
+ */
+open class SpiralPostTouches: SpiralPostTouchesProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_matrix_sdk_ffi_fn_clone_spiralposttouches(self.handle, $0) }
+    }
+    /**
+     * No touch yet, and a full haptics bucket (ten at once, then one per
+     * 100 ms).
+     */
+public convenience init() {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_constructor_spiralposttouches_new(uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_matrix_sdk_ffi_fn_free_spiralposttouches(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * A buzz (`ui.haptic`) at `at_s`, within the crate's haptics bucket.
+     * Feel, not data: no touch needed.
+     */
+open func allowsHaptic(atS: Double) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralposttouches_allows_haptic(
+            self.uniffiCloneHandle(),
+        FfiConverterDouble.lower(atS),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Take the screen (`ui.expand`) once for a recent touch newer than the
+     * last expand and the viewer's close; the next expand needs a new touch.
+     */
+open func consumeForExpand(atS: Double) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralposttouches_consume_for_expand(
+            self.uniffiCloneHandle(),
+        FfiConverterDouble.lower(atS),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Whether the reader touched the post in the 5 s up to and including
+     * `at_s`: what a write's `touched` is
+     * (`SpiralAppPostState::write_summary`).
+     */
+open func isRecent(atS: Double) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralposttouches_is_recent(
+            self.uniffiCloneHandle(),
+        FfiConverterDouble.lower(atS),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The reader touched the post at `at_s`. Ignored at a time that is no
+     * time.
+     */
+open func record(atS: Double)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralposttouches_record(
+            self.uniffiCloneHandle(),
+        FfiConverterDouble.lower(atS),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The touch turned out to scroll the list, not the post.
+     */
+open func revoke()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralposttouches_revoke(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The viewer closed at `at_s`: nothing touched at or before then opens
+     * the screen again. At a time that is no time, every touch so far.
+     */
+open func viewerClosed(atS: Double)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralposttouches_viewer_closed(
+            self.uniffiCloneHandle(),
+        FfiConverterDouble.lower(atS),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPostTouches: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SpiralPostTouches
+
+    public static func lift(_ handle: UInt64) throws -> SpiralPostTouches {
+        return SpiralPostTouches(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SpiralPostTouches) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPostTouches {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SpiralPostTouches, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostTouches_lift(_ handle: UInt64) throws -> SpiralPostTouches {
+    return try FfiConverterTypeSpiralPostTouches.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostTouches_lower(_ value: SpiralPostTouches) -> UInt64 {
+    return FfiConverterTypeSpiralPostTouches.lower(value)
+}
+
+
+
+
+
+
+/**
+ * So many at once, then one per interval: how fast a post may write. The
+ * app asks before each write, with the time of a monotonic clock; the rule
+ * is the crate's (W9 vectors `bucket`). A post's buzzes have their bucket in
+ * `SpiralPostTouches::allows_haptic`.
+ */
+public protocol SpiralTokenBucketProtocol: AnyObject, Sendable {
+    
+    /**
+     * Take a token if there is one, at `at_s` seconds of the post's one
+     * monotonic clock (the one `SpiralPostTouches` are stamped with, which
+     * counts the time the phone sleeps; never the wall clock). None at a time
+     * that is negative or not a number, and a clock that went back earns
+     * nothing for coming forward again.
+     */
+    func take(atS: Double)  -> Bool
+    
+}
+/**
+ * So many at once, then one per interval: how fast a post may write. The
+ * app asks before each write, with the time of a monotonic clock; the rule
+ * is the crate's (W9 vectors `bucket`). A post's buzzes have their bucket in
+ * `SpiralPostTouches::allows_haptic`.
+ */
+open class SpiralTokenBucket: SpiralTokenBucketProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_matrix_sdk_ffi_fn_clone_spiraltokenbucket(self.handle, $0) }
+    }
+    /**
+     * A full bucket of `capacity` that gains one token every
+     * `refill_interval_s` seconds. The apps take the preset
+     * (`spiral_post_write_bucket`); this is for anything else. Refused unless
+     * the interval is a positive, finite time.
+     */
+public convenience init(capacity: UInt32, refillIntervalS: Double)throws  {
+    let handle =
+        try rustCallWithError(FfiConverterTypeSpiralTokenBucketError_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_constructor_spiraltokenbucket_new(
+        FfiConverterUInt32.lower(capacity),
+        FfiConverterDouble.lower(refillIntervalS),uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_matrix_sdk_ffi_fn_free_spiraltokenbucket(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * Take a token if there is one, at `at_s` seconds of the post's one
+     * monotonic clock (the one `SpiralPostTouches` are stamped with, which
+     * counts the time the phone sleeps; never the wall clock). None at a time
+     * that is negative or not a number, and a clock that went back earns
+     * nothing for coming forward again.
+     */
+open func take(atS: Double) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiraltokenbucket_take(
+            self.uniffiCloneHandle(),
+        FfiConverterDouble.lower(atS),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTokenBucket: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SpiralTokenBucket
+
+    public static func lift(_ handle: UInt64) throws -> SpiralTokenBucket {
+        return SpiralTokenBucket(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SpiralTokenBucket) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTokenBucket {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SpiralTokenBucket, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTokenBucket_lift(_ handle: UInt64) throws -> SpiralTokenBucket {
+    return try FfiConverterTypeSpiralTokenBucket.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTokenBucket_lower(_ value: SpiralTokenBucket) -> UInt64 {
+    return FfiConverterTypeSpiralTokenBucket.lower(value)
+}
+
+
+
+
+
+
+/**
+ * One event of the loaded timeline, read once for the tools rules.
+ *
+ * Make one per event with [`spiral_tools_timeline_event`] when the event
+ * enters the window (or changes: an edit, a redaction), keep it by event,
+ * and pass the window's in timeline order to [`spiral_tools_banner`],
+ * [`spiral_tools_seed_rejoins`] and [`spiral_tools_newest_server_time`].
+ * A membership item without its original JSON (the timeline redacted it
+ * live) is made with `Room::spiral_tools_redacted_membership` instead, or
+ * with [`spiral_tools_redacted_membership_event`] given the member state.
+ * It is read for one account: make it again for another.
+ */
+public protocol SpiralToolsTimelineEventProtocol: AnyObject, Sendable {
+    
+    /**
+     * Whether the tools rules read anything of it: an agent's tools or a
+     * membership. The others still count for
+     * [`spiral_tools_newest_server_time`].
+     */
+    func isRead()  -> Bool
+    
+    /**
+     * The server's time of the event (ms), if it says one.
+     */
+    func originServerTs()  -> Int64?
+    
+}
+/**
+ * One event of the loaded timeline, read once for the tools rules.
+ *
+ * Make one per event with [`spiral_tools_timeline_event`] when the event
+ * enters the window (or changes: an edit, a redaction), keep it by event,
+ * and pass the window's in timeline order to [`spiral_tools_banner`],
+ * [`spiral_tools_seed_rejoins`] and [`spiral_tools_newest_server_time`].
+ * A membership item without its original JSON (the timeline redacted it
+ * live) is made with `Room::spiral_tools_redacted_membership` instead, or
+ * with [`spiral_tools_redacted_membership_event`] given the member state.
+ * It is read for one account: make it again for another.
+ */
+open class SpiralToolsTimelineEvent: SpiralToolsTimelineEventProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_matrix_sdk_ffi_fn_clone_spiraltoolstimelineevent(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_matrix_sdk_ffi_fn_free_spiraltoolstimelineevent(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * Whether the tools rules read anything of it: an agent's tools or a
+     * membership. The others still count for
+     * [`spiral_tools_newest_server_time`].
+     */
+open func isRead() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiraltoolstimelineevent_is_read(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The server's time of the event (ms), if it says one.
+     */
+open func originServerTs() -> Int64?  {
+    return try!  FfiConverterOptionInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiraltoolstimelineevent_origin_server_ts(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolsTimelineEvent: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SpiralToolsTimelineEvent
+
+    public static func lift(_ handle: UInt64) throws -> SpiralToolsTimelineEvent {
+        return SpiralToolsTimelineEvent(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SpiralToolsTimelineEvent) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolsTimelineEvent {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SpiralToolsTimelineEvent, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolsTimelineEvent_lift(_ handle: UInt64) throws -> SpiralToolsTimelineEvent {
+    return try FfiConverterTypeSpiralToolsTimelineEvent.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolsTimelineEvent_lower(_ value: SpiralToolsTimelineEvent) -> UInt64 {
+    return FfiConverterTypeSpiralToolsTimelineEvent.lower(value)
 }
 
 
@@ -31495,6 +35445,1100 @@ public func FfiConverterTypeSpaceRoom_lower(_ value: SpaceRoom) -> RustBuffer {
 
 
 /**
+ * An action, by its event and its sender.
+ */
+public struct SpiralActionRef: Equatable, Hashable {
+    public var eventId: String
+    public var sender: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(eventId: String, sender: String) {
+        self.eventId = eventId
+        self.sender = sender
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralActionRef: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralActionRef: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralActionRef {
+        return
+            try SpiralActionRef(
+                eventId: FfiConverterString.read(from: &buf), 
+                sender: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralActionRef, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.eventId, into: &buf)
+        FfiConverterString.write(value.sender, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralActionRef_lift(_ buf: RustBuffer) throws -> SpiralActionRef {
+    return try FfiConverterTypeSpiralActionRef.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralActionRef_lower(_ value: SpiralActionRef) -> RustBuffer {
+    return FfiConverterTypeSpiralActionRef.lower(value)
+}
+
+
+/**
+ * What the push of an action shows (W9 § 4.9): the app writes
+ * `<kind> · <line>`, the kind alone without a line, the line alone for a
+ * mention.
+ */
+public struct SpiralAppActionNotification: Equatable, Hashable {
+    public var kind: SpiralNotifyKind
+    /**
+     * The summary's line in the receiver's language; none if blank.
+     */
+    public var line: String?
+    /**
+     * The post a tap opens.
+     */
+    public var postEventId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: SpiralNotifyKind, 
+        /**
+         * The summary's line in the receiver's language; none if blank.
+         */line: String?, 
+        /**
+         * The post a tap opens.
+         */postEventId: String) {
+        self.kind = kind
+        self.line = line
+        self.postEventId = postEventId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAppActionNotification: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAppActionNotification: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAppActionNotification {
+        return
+            try SpiralAppActionNotification(
+                kind: FfiConverterTypeSpiralNotifyKind.read(from: &buf), 
+                line: FfiConverterOptionString.read(from: &buf), 
+                postEventId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAppActionNotification, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralNotifyKind.write(value.kind, into: &buf)
+        FfiConverterOptionString.write(value.line, into: &buf)
+        FfiConverterString.write(value.postEventId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAppActionNotification_lift(_ buf: RustBuffer) throws -> SpiralAppActionNotification {
+    return try FfiConverterTypeSpiralAppActionNotification.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAppActionNotification_lower(_ value: SpiralAppActionNotification) -> RustBuffer {
+    return FfiConverterTypeSpiralAppActionNotification.lower(value)
+}
+
+
+/**
+ * A post as one client folds it.
+ */
+public struct SpiralAppPostSnapshot: Equatable, Hashable {
+    /**
+     * The state, compact JSON.
+     */
+    public var stateJson: String
+    /**
+     * The highest `seq` known, 0 if none.
+     */
+    public var highestSeq: UInt32
+    /**
+     * The first 64 numbers missing below the highest that no redaction
+     * explains; empty when nothing is missing. Not empty: read the relations
+     * again.
+     */
+    public var missingSeqs: [UInt32]
+    /**
+     * Nothing is missing, cut or over the budget: the state may be shown and
+     * written on as it is. Otherwise it is partial, and still vouched for.
+     */
+    public var isReady: Bool
+    /**
+     * How many actions are kept: at most 2,000.
+     */
+    public var knownCount: UInt32
+    /**
+     * How many redacted actions are counted: at most 2,000. A redaction still
+     * typed `com.spiral.app.action` names no post, so it counts for every
+     * post of the room; a redacted `m.room.encrypted` counts once it is
+     * known as one of this post's actions. For showing and logging only:
+     * what they explain is already in `missing_seqs`.
+     */
+    public var redactedCount: UInt32
+    /**
+     * The post has more actions than are kept.
+     */
+    public var isTruncated: Bool
+    /**
+     * A redaction made room for an action that was not kept: read the
+     * relations again.
+     */
+    public var wantsReading: Bool
+    /**
+     * The fold stopped at the budget.
+     */
+    public var isOverBudget: Bool
+    /**
+     * Actions whose operation could not be read, by event ID, in room order.
+     */
+    public var skipped: [String]
+    /**
+     * Actions that wrote into somebody else's namespace, by event ID.
+     */
+    public var refused: [String]
+    /**
+     * People pinged who have done nothing in the post since.
+     */
+    public var awaitingReply: [String]
+    /**
+     * The newest `origin_server_ts` known, 0 if none.
+     */
+    public var newestTs: UInt64
+    /**
+     * The newest action's summary; none if that one has none.
+     */
+    public var summary: SpiralAppPostSummary?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The state, compact JSON.
+         */stateJson: String, 
+        /**
+         * The highest `seq` known, 0 if none.
+         */highestSeq: UInt32, 
+        /**
+         * The first 64 numbers missing below the highest that no redaction
+         * explains; empty when nothing is missing. Not empty: read the relations
+         * again.
+         */missingSeqs: [UInt32], 
+        /**
+         * Nothing is missing, cut or over the budget: the state may be shown and
+         * written on as it is. Otherwise it is partial, and still vouched for.
+         */isReady: Bool, 
+        /**
+         * How many actions are kept: at most 2,000.
+         */knownCount: UInt32, 
+        /**
+         * How many redacted actions are counted: at most 2,000. A redaction still
+         * typed `com.spiral.app.action` names no post, so it counts for every
+         * post of the room; a redacted `m.room.encrypted` counts once it is
+         * known as one of this post's actions. For showing and logging only:
+         * what they explain is already in `missing_seqs`.
+         */redactedCount: UInt32, 
+        /**
+         * The post has more actions than are kept.
+         */isTruncated: Bool, 
+        /**
+         * A redaction made room for an action that was not kept: read the
+         * relations again.
+         */wantsReading: Bool, 
+        /**
+         * The fold stopped at the budget.
+         */isOverBudget: Bool, 
+        /**
+         * Actions whose operation could not be read, by event ID, in room order.
+         */skipped: [String], 
+        /**
+         * Actions that wrote into somebody else's namespace, by event ID.
+         */refused: [String], 
+        /**
+         * People pinged who have done nothing in the post since.
+         */awaitingReply: [String], 
+        /**
+         * The newest `origin_server_ts` known, 0 if none.
+         */newestTs: UInt64, 
+        /**
+         * The newest action's summary; none if that one has none.
+         */summary: SpiralAppPostSummary?) {
+        self.stateJson = stateJson
+        self.highestSeq = highestSeq
+        self.missingSeqs = missingSeqs
+        self.isReady = isReady
+        self.knownCount = knownCount
+        self.redactedCount = redactedCount
+        self.isTruncated = isTruncated
+        self.wantsReading = wantsReading
+        self.isOverBudget = isOverBudget
+        self.skipped = skipped
+        self.refused = refused
+        self.awaitingReply = awaitingReply
+        self.newestTs = newestTs
+        self.summary = summary
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAppPostSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAppPostSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAppPostSnapshot {
+        return
+            try SpiralAppPostSnapshot(
+                stateJson: FfiConverterString.read(from: &buf), 
+                highestSeq: FfiConverterUInt32.read(from: &buf), 
+                missingSeqs: FfiConverterSequenceUInt32.read(from: &buf), 
+                isReady: FfiConverterBool.read(from: &buf), 
+                knownCount: FfiConverterUInt32.read(from: &buf), 
+                redactedCount: FfiConverterUInt32.read(from: &buf), 
+                isTruncated: FfiConverterBool.read(from: &buf), 
+                wantsReading: FfiConverterBool.read(from: &buf), 
+                isOverBudget: FfiConverterBool.read(from: &buf), 
+                skipped: FfiConverterSequenceString.read(from: &buf), 
+                refused: FfiConverterSequenceString.read(from: &buf), 
+                awaitingReply: FfiConverterSequenceString.read(from: &buf), 
+                newestTs: FfiConverterUInt64.read(from: &buf), 
+                summary: FfiConverterOptionTypeSpiralAppPostSummary.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAppPostSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.stateJson, into: &buf)
+        FfiConverterUInt32.write(value.highestSeq, into: &buf)
+        FfiConverterSequenceUInt32.write(value.missingSeqs, into: &buf)
+        FfiConverterBool.write(value.isReady, into: &buf)
+        FfiConverterUInt32.write(value.knownCount, into: &buf)
+        FfiConverterUInt32.write(value.redactedCount, into: &buf)
+        FfiConverterBool.write(value.isTruncated, into: &buf)
+        FfiConverterBool.write(value.wantsReading, into: &buf)
+        FfiConverterBool.write(value.isOverBudget, into: &buf)
+        FfiConverterSequenceString.write(value.skipped, into: &buf)
+        FfiConverterSequenceString.write(value.refused, into: &buf)
+        FfiConverterSequenceString.write(value.awaitingReply, into: &buf)
+        FfiConverterUInt64.write(value.newestTs, into: &buf)
+        FfiConverterOptionTypeSpiralAppPostSummary.write(value.summary, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAppPostSnapshot_lift(_ buf: RustBuffer) throws -> SpiralAppPostSnapshot {
+    return try FfiConverterTypeSpiralAppPostSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAppPostSnapshot_lower(_ value: SpiralAppPostSnapshot) -> RustBuffer {
+    return FfiConverterTypeSpiralAppPostSnapshot.lower(value)
+}
+
+
+/**
+ * The newest action's summary, as a card shows it.
+ */
+public struct SpiralAppPostSummary: Equatable, Hashable {
+    /**
+     * The line for the reader's language, cleaned and cut.
+     */
+    public var line: String?
+    /**
+     * Counted down to natively, in milliseconds of Unix time.
+     */
+    public var countdownToMs: Int64?
+    /**
+     * `none`, `badge` or `ping`, as the app suggests it.
+     */
+    public var notify: String?
+    /**
+     * Whom the app suggests to notify.
+     */
+    public var notifyUsers: [String]
+    /**
+     * `turn`, `challenge`, `record`, `result` or `mention`.
+     */
+    public var notifyKind: String?
+    /**
+     * Who wrote the action the summary is of.
+     */
+    public var writer: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The line for the reader's language, cleaned and cut.
+         */line: String?, 
+        /**
+         * Counted down to natively, in milliseconds of Unix time.
+         */countdownToMs: Int64?, 
+        /**
+         * `none`, `badge` or `ping`, as the app suggests it.
+         */notify: String?, 
+        /**
+         * Whom the app suggests to notify.
+         */notifyUsers: [String], 
+        /**
+         * `turn`, `challenge`, `record`, `result` or `mention`.
+         */notifyKind: String?, 
+        /**
+         * Who wrote the action the summary is of.
+         */writer: String) {
+        self.line = line
+        self.countdownToMs = countdownToMs
+        self.notify = notify
+        self.notifyUsers = notifyUsers
+        self.notifyKind = notifyKind
+        self.writer = writer
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAppPostSummary: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAppPostSummary: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAppPostSummary {
+        return
+            try SpiralAppPostSummary(
+                line: FfiConverterOptionString.read(from: &buf), 
+                countdownToMs: FfiConverterOptionInt64.read(from: &buf), 
+                notify: FfiConverterOptionString.read(from: &buf), 
+                notifyUsers: FfiConverterSequenceString.read(from: &buf), 
+                notifyKind: FfiConverterOptionString.read(from: &buf), 
+                writer: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAppPostSummary, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.line, into: &buf)
+        FfiConverterOptionInt64.write(value.countdownToMs, into: &buf)
+        FfiConverterOptionString.write(value.notify, into: &buf)
+        FfiConverterSequenceString.write(value.notifyUsers, into: &buf)
+        FfiConverterOptionString.write(value.notifyKind, into: &buf)
+        FfiConverterString.write(value.writer, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAppPostSummary_lift(_ buf: RustBuffer) throws -> SpiralAppPostSummary {
+    return try FfiConverterTypeSpiralAppPostSummary.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAppPostSummary_lower(_ value: SpiralAppPostSummary) -> RustBuffer {
+    return FfiConverterTypeSpiralAppPostSummary.lower(value)
+}
+
+
+/**
+ * The chat's call translation (`NativeCallTranslationTool`).
+ */
+public struct SpiralCallTranslationTool: Equatable, Hashable {
+    public var isEnabled: Bool
+    public var language: String
+    public var translatesIfNobodyDoes: Bool
+    public var toolId: String?
+    public var agentId: String?
+    /**
+     * Whether the screen may change the armed tool: not one set for some
+     * speakers only, which only turns off. Ignored in what is wanted.
+     */
+    public var isEditable: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(isEnabled: Bool, language: String, translatesIfNobodyDoes: Bool, toolId: String?, agentId: String?, 
+        /**
+         * Whether the screen may change the armed tool: not one set for some
+         * speakers only, which only turns off. Ignored in what is wanted.
+         */isEditable: Bool) {
+        self.isEnabled = isEnabled
+        self.language = language
+        self.translatesIfNobodyDoes = translatesIfNobodyDoes
+        self.toolId = toolId
+        self.agentId = agentId
+        self.isEditable = isEditable
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallTranslationTool: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallTranslationTool: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallTranslationTool {
+        return
+            try SpiralCallTranslationTool(
+                isEnabled: FfiConverterBool.read(from: &buf), 
+                language: FfiConverterString.read(from: &buf), 
+                translatesIfNobodyDoes: FfiConverterBool.read(from: &buf), 
+                toolId: FfiConverterOptionString.read(from: &buf), 
+                agentId: FfiConverterOptionString.read(from: &buf), 
+                isEditable: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallTranslationTool, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.isEnabled, into: &buf)
+        FfiConverterString.write(value.language, into: &buf)
+        FfiConverterBool.write(value.translatesIfNobodyDoes, into: &buf)
+        FfiConverterOptionString.write(value.toolId, into: &buf)
+        FfiConverterOptionString.write(value.agentId, into: &buf)
+        FfiConverterBool.write(value.isEditable, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTranslationTool_lift(_ buf: RustBuffer) throws -> SpiralCallTranslationTool {
+    return try FfiConverterTypeSpiralCallTranslationTool.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTranslationTool_lower(_ value: SpiralCallTranslationTool) -> RustBuffer {
+    return FfiConverterTypeSpiralCallTranslationTool.lower(value)
+}
+
+
+/**
+ * A template this build runs, in the reader's language.
+ */
+public struct SpiralCatalogItem: Equatable, Hashable {
+    /**
+     * What a catalogue link names; its post's `app_id` is `tpl-` and this.
+     */
+    public var id: String
+    /**
+     * The title to show, and to publish its post under.
+     */
+    public var title: String
+    /**
+     * The description to show.
+     */
+    public var description: String
+    /**
+     * What the agent asks first, for a template that is only a shape until
+     * it is filled: never sent as it is, it opens with the agent. `None`
+     * for a template that can be sent.
+     */
+    public var ask: String?
+    /**
+     * Its aspect as written: `spiral_post_display_aspect` sizes it.
+     */
+    public var aspect: String
+    /**
+     * The runtime it needs (`1` when it names none).
+     */
+    public var runtime: String
+    /**
+     * The path, under the catalogue's base, of its source: what a thread
+     * with the agent starts from.
+     */
+    public var source: String
+    /**
+     * The path of the module to pack, publish and run: the compiled one
+     * when the catalogue has it, else the source.
+     */
+    public var module: String
+    /**
+     * The SHA-256 the module must have, when the catalogue gives one
+     * (`spiral_catalog_digest_matches`); a module that doesn't is missing.
+     */
+    public var moduleSha256: String?
+    /**
+     * The path of its manifest: the text to pack as it is.
+     */
+    public var manifest: String
+    /**
+     * The still its card shows, `None` when it has none.
+     */
+    public var still: SpiralCatalogStill?
+    /**
+     * Its page's facts, at most three: who it is for, then how it plays.
+     * Each app phrases them and picks their icons.
+     */
+    public var facts: [SpiralCatalogFact]
+    /**
+     * Whether its card wears the «New» badge.
+     */
+    public var isNew: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * What a catalogue link names; its post's `app_id` is `tpl-` and this.
+         */id: String, 
+        /**
+         * The title to show, and to publish its post under.
+         */title: String, 
+        /**
+         * The description to show.
+         */description: String, 
+        /**
+         * What the agent asks first, for a template that is only a shape until
+         * it is filled: never sent as it is, it opens with the agent. `None`
+         * for a template that can be sent.
+         */ask: String?, 
+        /**
+         * Its aspect as written: `spiral_post_display_aspect` sizes it.
+         */aspect: String, 
+        /**
+         * The runtime it needs (`1` when it names none).
+         */runtime: String, 
+        /**
+         * The path, under the catalogue's base, of its source: what a thread
+         * with the agent starts from.
+         */source: String, 
+        /**
+         * The path of the module to pack, publish and run: the compiled one
+         * when the catalogue has it, else the source.
+         */module: String, 
+        /**
+         * The SHA-256 the module must have, when the catalogue gives one
+         * (`spiral_catalog_digest_matches`); a module that doesn't is missing.
+         */moduleSha256: String?, 
+        /**
+         * The path of its manifest: the text to pack as it is.
+         */manifest: String, 
+        /**
+         * The still its card shows, `None` when it has none.
+         */still: SpiralCatalogStill?, 
+        /**
+         * Its page's facts, at most three: who it is for, then how it plays.
+         * Each app phrases them and picks their icons.
+         */facts: [SpiralCatalogFact], 
+        /**
+         * Whether its card wears the «New» badge.
+         */isNew: Bool) {
+        self.id = id
+        self.title = title
+        self.description = description
+        self.ask = ask
+        self.aspect = aspect
+        self.runtime = runtime
+        self.source = source
+        self.module = module
+        self.moduleSha256 = moduleSha256
+        self.manifest = manifest
+        self.still = still
+        self.facts = facts
+        self.isNew = isNew
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCatalogItem: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCatalogItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCatalogItem {
+        return
+            try SpiralCatalogItem(
+                id: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                description: FfiConverterString.read(from: &buf), 
+                ask: FfiConverterOptionString.read(from: &buf), 
+                aspect: FfiConverterString.read(from: &buf), 
+                runtime: FfiConverterString.read(from: &buf), 
+                source: FfiConverterString.read(from: &buf), 
+                module: FfiConverterString.read(from: &buf), 
+                moduleSha256: FfiConverterOptionString.read(from: &buf), 
+                manifest: FfiConverterString.read(from: &buf), 
+                still: FfiConverterOptionTypeSpiralCatalogStill.read(from: &buf), 
+                facts: FfiConverterSequenceTypeSpiralCatalogFact.read(from: &buf), 
+                isNew: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCatalogItem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.description, into: &buf)
+        FfiConverterOptionString.write(value.ask, into: &buf)
+        FfiConverterString.write(value.aspect, into: &buf)
+        FfiConverterString.write(value.runtime, into: &buf)
+        FfiConverterString.write(value.source, into: &buf)
+        FfiConverterString.write(value.module, into: &buf)
+        FfiConverterOptionString.write(value.moduleSha256, into: &buf)
+        FfiConverterString.write(value.manifest, into: &buf)
+        FfiConverterOptionTypeSpiralCatalogStill.write(value.still, into: &buf)
+        FfiConverterSequenceTypeSpiralCatalogFact.write(value.facts, into: &buf)
+        FfiConverterBool.write(value.isNew, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCatalogItem_lift(_ buf: RustBuffer) throws -> SpiralCatalogItem {
+    return try FfiConverterTypeSpiralCatalogItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCatalogItem_lower(_ value: SpiralCatalogItem) -> RustBuffer {
+    return FfiConverterTypeSpiralCatalogItem.lower(value)
+}
+
+
+/**
+ * A language a translation may take; `code` is sent back byte for byte.
+ */
+public struct SpiralCatalogLanguage: Equatable, Hashable {
+    public var code: String
+    public var displayName: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(code: String, displayName: String) {
+        self.code = code
+        self.displayName = displayName
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCatalogLanguage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCatalogLanguage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCatalogLanguage {
+        return
+            try SpiralCatalogLanguage(
+                code: FfiConverterString.read(from: &buf), 
+                displayName: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCatalogLanguage, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.code, into: &buf)
+        FfiConverterString.write(value.displayName, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCatalogLanguage_lift(_ buf: RustBuffer) throws -> SpiralCatalogLanguage {
+    return try FfiConverterTypeSpiralCatalogLanguage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCatalogLanguage_lower(_ value: SpiralCatalogLanguage) -> RustBuffer {
+    return FfiConverterTypeSpiralCatalogLanguage.lower(value)
+}
+
+
+/**
+ * A shelf: its title in the reader's language and what this build runs of
+ * it, never nothing.
+ */
+public struct SpiralCatalogSection: Equatable, Hashable {
+    /**
+     * Its id, for a chip.
+     */
+    public var id: String
+    /**
+     * Its title.
+     */
+    public var title: String
+    /**
+     * Its templates, in order.
+     */
+    public var items: [SpiralCatalogItem]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Its id, for a chip.
+         */id: String, 
+        /**
+         * Its title.
+         */title: String, 
+        /**
+         * Its templates, in order.
+         */items: [SpiralCatalogItem]) {
+        self.id = id
+        self.title = title
+        self.items = items
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCatalogSection: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCatalogSection: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCatalogSection {
+        return
+            try SpiralCatalogSection(
+                id: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                items: FfiConverterSequenceTypeSpiralCatalogItem.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCatalogSection, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterSequenceTypeSpiralCatalogItem.write(value.items, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCatalogSection_lift(_ buf: RustBuffer) throws -> SpiralCatalogSection {
+    return try FfiConverterTypeSpiralCatalogSection.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCatalogSection_lower(_ value: SpiralCatalogSection) -> RustBuffer {
+    return FfiConverterTypeSpiralCatalogSection.lower(value)
+}
+
+
+/**
+ * A card's still: uk, ru or English, the reader's when it is one of them.
+ */
+public struct SpiralCatalogStill: Equatable, Hashable {
+    /**
+     * Its path under the catalogue's base.
+     */
+    public var path: String
+    /**
+     * The SHA-256 it must have, when the catalogue gives one
+     * (`spiral_catalog_digest_matches`); a still that doesn't is missing.
+     */
+    public var sha256: String?
+    /**
+     * The language it is drawn in.
+     */
+    public var language: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Its path under the catalogue's base.
+         */path: String, 
+        /**
+         * The SHA-256 it must have, when the catalogue gives one
+         * (`spiral_catalog_digest_matches`); a still that doesn't is missing.
+         */sha256: String?, 
+        /**
+         * The language it is drawn in.
+         */language: String) {
+        self.path = path
+        self.sha256 = sha256
+        self.language = language
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCatalogStill: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCatalogStill: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCatalogStill {
+        return
+            try SpiralCatalogStill(
+                path: FfiConverterString.read(from: &buf), 
+                sha256: FfiConverterOptionString.read(from: &buf), 
+                language: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCatalogStill, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterOptionString.write(value.sha256, into: &buf)
+        FfiConverterString.write(value.language, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCatalogStill_lift(_ buf: RustBuffer) throws -> SpiralCatalogStill {
+    return try FfiConverterTypeSpiralCatalogStill.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCatalogStill_lower(_ value: SpiralCatalogStill) -> RustBuffer {
+    return FfiConverterTypeSpiralCatalogStill.lower(value)
+}
+
+
+/**
+ * What merges of a comment.
+ */
+public struct SpiralCommentValues: Equatable, Hashable {
+    /**
+     * Its id.
+     */
+    public var id: String
+    /**
+     * Anyone sees it, so it counts on the post.
+     */
+    public var isVisible: Bool
+    /**
+     * The comment it replies to.
+     */
+    public var replyTo: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Its id.
+         */id: String, 
+        /**
+         * Anyone sees it, so it counts on the post.
+         */isVisible: Bool, 
+        /**
+         * The comment it replies to.
+         */replyTo: String?) {
+        self.id = id
+        self.isVisible = isVisible
+        self.replyTo = replyTo
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCommentValues: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCommentValues: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCommentValues {
+        return
+            try SpiralCommentValues(
+                id: FfiConverterString.read(from: &buf), 
+                isVisible: FfiConverterBool.read(from: &buf), 
+                replyTo: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCommentValues, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterBool.write(value.isVisible, into: &buf)
+        FfiConverterOptionString.write(value.replyTo, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCommentValues_lift(_ buf: RustBuffer) throws -> SpiralCommentValues {
+    return try FfiConverterTypeSpiralCommentValues.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCommentValues_lower(_ value: SpiralCommentValues) -> RustBuffer {
+    return FfiConverterTypeSpiralCommentValues.lower(value)
+}
+
+
+/**
+ * A post's numbers.
+ */
+public struct SpiralCounts: Equatable, Hashable {
+    /**
+     * Likes.
+     */
+    public var likes: Int64
+    /**
+     * Comments.
+     */
+    public var comments: Int64
+    /**
+     * Shares.
+     */
+    public var shares: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Likes.
+         */likes: Int64, 
+        /**
+         * Comments.
+         */comments: Int64, 
+        /**
+         * Shares.
+         */shares: Int64) {
+        self.likes = likes
+        self.comments = comments
+        self.shares = shares
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCounts: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCounts: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCounts {
+        return
+            try SpiralCounts(
+                likes: FfiConverterInt64.read(from: &buf), 
+                comments: FfiConverterInt64.read(from: &buf), 
+                shares: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCounts, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.likes, into: &buf)
+        FfiConverterInt64.write(value.comments, into: &buf)
+        FfiConverterInt64.write(value.shares, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCounts_lift(_ buf: RustBuffer) throws -> SpiralCounts {
+    return try FfiConverterTypeSpiralCounts.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCounts_lower(_ value: SpiralCounts) -> RustBuffer {
+    return FfiConverterTypeSpiralCounts.lower(value)
+}
+
+
+/**
  * An event plus every event related to it, as raw (decrypted) JSON.
  */
 public struct SpiralEventWithRelations: Equatable, Hashable {
@@ -31562,6 +36606,543 @@ public func FfiConverterTypeSpiralEventWithRelations_lift(_ buf: RustBuffer) thr
 #endif
 public func FfiConverterTypeSpiralEventWithRelations_lower(_ value: SpiralEventWithRelations) -> RustBuffer {
     return FfiConverterTypeSpiralEventWithRelations.lower(value)
+}
+
+
+/**
+ * A list's ids and where it goes on.
+ */
+public struct SpiralFeedListValues: Equatable, Hashable {
+    /**
+     * The ids, in order.
+     */
+    public var ids: [String]
+    /**
+     * Where the next page starts; `None` at the end.
+     */
+    public var nextCursor: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The ids, in order.
+         */ids: [String], 
+        /**
+         * Where the next page starts; `None` at the end.
+         */nextCursor: String?) {
+        self.ids = ids
+        self.nextCursor = nextCursor
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralFeedListValues: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralFeedListValues: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralFeedListValues {
+        return
+            try SpiralFeedListValues(
+                ids: FfiConverterSequenceString.read(from: &buf), 
+                nextCursor: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralFeedListValues, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.ids, into: &buf)
+        FfiConverterOptionString.write(value.nextCursor, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFeedListValues_lift(_ buf: RustBuffer) throws -> SpiralFeedListValues {
+    return try FfiConverterTypeSpiralFeedListValues.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFeedListValues_lower(_ value: SpiralFeedListValues) -> RustBuffer {
+    return FfiConverterTypeSpiralFeedListValues.lower(value)
+}
+
+
+/**
+ * A list as it was read.
+ */
+public struct SpiralFeedListView: Equatable, Hashable {
+    /**
+     * The ids, in order.
+     */
+    public var ids: [String]
+    /**
+     * Where the next page starts; `None` at the end.
+     */
+    public var nextCursor: String?
+    /**
+     * It is read again when it shows.
+     */
+    public var isStale: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The ids, in order.
+         */ids: [String], 
+        /**
+         * Where the next page starts; `None` at the end.
+         */nextCursor: String?, 
+        /**
+         * It is read again when it shows.
+         */isStale: Bool) {
+        self.ids = ids
+        self.nextCursor = nextCursor
+        self.isStale = isStale
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralFeedListView: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralFeedListView: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralFeedListView {
+        return
+            try SpiralFeedListView(
+                ids: FfiConverterSequenceString.read(from: &buf), 
+                nextCursor: FfiConverterOptionString.read(from: &buf), 
+                isStale: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralFeedListView, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.ids, into: &buf)
+        FfiConverterOptionString.write(value.nextCursor, into: &buf)
+        FfiConverterBool.write(value.isStale, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFeedListView_lift(_ buf: RustBuffer) throws -> SpiralFeedListView {
+    return try FfiConverterTypeSpiralFeedListView.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFeedListView_lower(_ value: SpiralFeedListView) -> RustBuffer {
+    return FfiConverterTypeSpiralFeedListView.lower(value)
+}
+
+
+/**
+ * The room's latest event, read once, with the room list's tools line for
+ * that same event ([`Room::spiral_latest_tools_row_with_event`]).
+ */
+public struct SpiralLatestEventToolsRow: Equatable, Hashable {
+    /**
+     * The latest event's id.
+     */
+    public var eventId: String
+    /**
+     * The latest event's time (ms), as `latest_event()`'s `Remote`
+     * `timestamp` gives it for the same event.
+     */
+    public var timestamp: UInt64
+    /**
+     * The latest event's sender, as `latest_event()`'s `Remote` `sender`
+     * gives it for the same event: the row's actor.
+     */
+    public var sender: String
+    /**
+     * The row the timeline draws for this event when it is a
+     * `com.spiral.tools` state event; `None` when it draws none, or the
+     * event is anything else.
+     */
+    public var row: SpiralToolsRow?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The latest event's id.
+         */eventId: String, 
+        /**
+         * The latest event's time (ms), as `latest_event()`'s `Remote`
+         * `timestamp` gives it for the same event.
+         */timestamp: UInt64, 
+        /**
+         * The latest event's sender, as `latest_event()`'s `Remote` `sender`
+         * gives it for the same event: the row's actor.
+         */sender: String, 
+        /**
+         * The row the timeline draws for this event when it is a
+         * `com.spiral.tools` state event; `None` when it draws none, or the
+         * event is anything else.
+         */row: SpiralToolsRow?) {
+        self.eventId = eventId
+        self.timestamp = timestamp
+        self.sender = sender
+        self.row = row
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralLatestEventToolsRow: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralLatestEventToolsRow: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralLatestEventToolsRow {
+        return
+            try SpiralLatestEventToolsRow(
+                eventId: FfiConverterString.read(from: &buf), 
+                timestamp: FfiConverterUInt64.read(from: &buf), 
+                sender: FfiConverterString.read(from: &buf), 
+                row: FfiConverterOptionTypeSpiralToolsRow.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralLatestEventToolsRow, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.eventId, into: &buf)
+        FfiConverterUInt64.write(value.timestamp, into: &buf)
+        FfiConverterString.write(value.sender, into: &buf)
+        FfiConverterOptionTypeSpiralToolsRow.write(value.row, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralLatestEventToolsRow_lift(_ buf: RustBuffer) throws -> SpiralLatestEventToolsRow {
+    return try FfiConverterTypeSpiralLatestEventToolsRow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralLatestEventToolsRow_lower(_ value: SpiralLatestEventToolsRow) -> RustBuffer {
+    return FfiConverterTypeSpiralLatestEventToolsRow.lower(value)
+}
+
+
+/**
+ * The person's like and the number of likes.
+ */
+public struct SpiralLikes: Equatable, Hashable {
+    /**
+     * The number of likes.
+     */
+    public var likes: Int64
+    /**
+     * The person likes the post.
+     */
+    public var liked: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The number of likes.
+         */likes: Int64, 
+        /**
+         * The person likes the post.
+         */liked: Bool) {
+        self.likes = likes
+        self.liked = liked
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralLikes: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralLikes: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralLikes {
+        return
+            try SpiralLikes(
+                likes: FfiConverterInt64.read(from: &buf), 
+                liked: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralLikes, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.likes, into: &buf)
+        FfiConverterBool.write(value.liked, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralLikes_lift(_ buf: RustBuffer) throws -> SpiralLikes {
+    return try FfiConverterTypeSpiralLikes.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralLikes_lower(_ value: SpiralLikes) -> RustBuffer {
+    return FfiConverterTypeSpiralLikes.lower(value)
+}
+
+
+/**
+ * The post a generation thread now edits: its room and event, and the
+ * room's name when the marker was written (empty when it names none).
+ */
+public struct SpiralLivePostMarker: Equatable, Hashable {
+    public var roomId: String
+    public var eventId: String
+    public var roomName: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(roomId: String, eventId: String, roomName: String) {
+        self.roomId = roomId
+        self.eventId = eventId
+        self.roomName = roomName
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralLivePostMarker: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralLivePostMarker: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralLivePostMarker {
+        return
+            try SpiralLivePostMarker(
+                roomId: FfiConverterString.read(from: &buf), 
+                eventId: FfiConverterString.read(from: &buf), 
+                roomName: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralLivePostMarker, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.roomId, into: &buf)
+        FfiConverterString.write(value.eventId, into: &buf)
+        FfiConverterString.write(value.roomName, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralLivePostMarker_lift(_ buf: RustBuffer) throws -> SpiralLivePostMarker {
+    return try FfiConverterTypeSpiralLivePostMarker.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralLivePostMarker_lower(_ value: SpiralLivePostMarker) -> RustBuffer {
+    return FfiConverterTypeSpiralLivePostMarker.lower(value)
+}
+
+
+/**
+ * The room list's line of a move, and whom to name before it.
+ */
+public struct SpiralMoveLine: Equatable, Hashable {
+    /**
+     * The move's own `summary.line` for the reader, complete as it is.
+     */
+    public var line: String
+    /**
+     * Who made the move, to show before the line as a message row's sender
+     * prefix is shown, in every room. `None` only when the event has no
+     * sender to name.
+     */
+    public var sender: SpiralMoveSender?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The move's own `summary.line` for the reader, complete as it is.
+         */line: String, 
+        /**
+         * Who made the move, to show before the line as a message row's sender
+         * prefix is shown, in every room. `None` only when the event has no
+         * sender to name.
+         */sender: SpiralMoveSender?) {
+        self.line = line
+        self.sender = sender
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralMoveLine: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralMoveLine: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralMoveLine {
+        return
+            try SpiralMoveLine(
+                line: FfiConverterString.read(from: &buf), 
+                sender: FfiConverterOptionTypeSpiralMoveSender.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralMoveLine, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.line, into: &buf)
+        FfiConverterOptionTypeSpiralMoveSender.write(value.sender, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralMoveLine_lift(_ buf: RustBuffer) throws -> SpiralMoveLine {
+    return try FfiConverterTypeSpiralMoveLine.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralMoveLine_lower(_ value: SpiralMoveLine) -> RustBuffer {
+    return FfiConverterTypeSpiralMoveLine.lower(value)
+}
+
+
+/**
+ * The mover a move line names, in every room.
+ */
+public struct SpiralMoveSender: Equatable, Hashable {
+    /**
+     * Their user ID.
+     */
+    public var userId: String
+    /**
+     * Their name as the room knows it, decided here: their display name,
+     * with their user ID after it (isolated LRI…PDI) when another member has
+     * the same name, or their user ID's localpart when they have none; the
+     * whole isolated (FSI…PDI) so that a right-to-left name keeps its place.
+     */
+    public var displayName: String
+    /**
+     * Whether it is the user's own move: the app shows its own word
+     * («You») instead of the name, as for its own messages.
+     */
+    public var isOwn: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Their user ID.
+         */userId: String, 
+        /**
+         * Their name as the room knows it, decided here: their display name,
+         * with their user ID after it (isolated LRI…PDI) when another member has
+         * the same name, or their user ID's localpart when they have none; the
+         * whole isolated (FSI…PDI) so that a right-to-left name keeps its place.
+         */displayName: String, 
+        /**
+         * Whether it is the user's own move: the app shows its own word
+         * («You») instead of the name, as for its own messages.
+         */isOwn: Bool) {
+        self.userId = userId
+        self.displayName = displayName
+        self.isOwn = isOwn
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralMoveSender: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralMoveSender: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralMoveSender {
+        return
+            try SpiralMoveSender(
+                userId: FfiConverterString.read(from: &buf), 
+                displayName: FfiConverterString.read(from: &buf), 
+                isOwn: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralMoveSender, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.userId, into: &buf)
+        FfiConverterString.write(value.displayName, into: &buf)
+        FfiConverterBool.write(value.isOwn, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralMoveSender_lift(_ buf: RustBuffer) throws -> SpiralMoveSender {
+    return try FfiConverterTypeSpiralMoveSender.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralMoveSender_lower(_ value: SpiralMoveSender) -> RustBuffer {
+    return FfiConverterTypeSpiralMoveSender.lower(value)
 }
 
 
@@ -31677,6 +37258,2617 @@ public func FfiConverterTypeSpiralObservedEvent_lift(_ buf: RustBuffer) throws -
 #endif
 public func FfiConverterTypeSpiralObservedEvent_lower(_ value: SpiralObservedEvent) -> RustBuffer {
     return FfiConverterTypeSpiralObservedEvent.lower(value)
+}
+
+
+/**
+ * Which values an own edit is written into at once.
+ */
+public struct SpiralOwnEdit: Equatable, Hashable {
+    /**
+     * Into the agent's value.
+     */
+    public var writeAgent: Bool
+    /**
+     * Into its card.
+     */
+    public var writeCard: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Into the agent's value.
+         */writeAgent: Bool, 
+        /**
+         * Into its card.
+         */writeCard: Bool) {
+        self.writeAgent = writeAgent
+        self.writeCard = writeCard
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralOwnEdit: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralOwnEdit: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralOwnEdit {
+        return
+            try SpiralOwnEdit(
+                writeAgent: FfiConverterBool.read(from: &buf), 
+                writeCard: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralOwnEdit, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.writeAgent, into: &buf)
+        FfiConverterBool.write(value.writeCard, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwnEdit_lift(_ buf: RustBuffer) throws -> SpiralOwnEdit {
+    return try FfiConverterTypeSpiralOwnEdit.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwnEdit_lower(_ value: SpiralOwnEdit) -> RustBuffer {
+    return FfiConverterTypeSpiralOwnEdit.lower(value)
+}
+
+
+/**
+ * A template packed (`spiral_post_pack_template`): the bytes to upload, and
+ * the post that will name them once the upload says where they are.
+ */
+public struct SpiralPackedPost: Equatable, Hashable {
+    /**
+     * The container, whose digest is `post.sha256`.
+     */
+    public var packed: Data
+    /**
+     * What publishes it, without `url` or `file_json`.
+     */
+    public var post: InteractivePostContent
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The container, whose digest is `post.sha256`.
+         */packed: Data, 
+        /**
+         * What publishes it, without `url` or `file_json`.
+         */post: InteractivePostContent) {
+        self.packed = packed
+        self.post = post
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralPackedPost: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPackedPost: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPackedPost {
+        return
+            try SpiralPackedPost(
+                packed: FfiConverterData.read(from: &buf), 
+                post: FfiConverterTypeInteractivePostContent.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPackedPost, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.packed, into: &buf)
+        FfiConverterTypeInteractivePostContent.write(value.post, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPackedPost_lift(_ buf: RustBuffer) throws -> SpiralPackedPost {
+    return try FfiConverterTypeSpiralPackedPost.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPackedPost_lower(_ value: SpiralPackedPost) -> RustBuffer {
+    return FfiConverterTypeSpiralPackedPost.lower(value)
+}
+
+
+/**
+ * One action as every reader reads it.
+ */
+public struct SpiralParsedAction: Equatable, Hashable {
+    public var eventId: String
+    public var sender: String
+    /**
+     * `origin_server_ts`, in milliseconds.
+     */
+    public var originServerTs: UInt64
+    /**
+     * In `1..=100_000`.
+     */
+    public var seq: UInt32
+    /**
+     * Its operation, compact JSON; none if it cannot be read (the action
+     * still counts).
+     */
+    public var opJson: String?
+    /**
+     * It carries a state within the bounds.
+     */
+    public var hasState: Bool
+    /**
+     * Whom it mentions: at most 50, none longer than 255 bytes.
+     */
+    public var mentions: [String]
+    /**
+     * The transaction ID it was sent under (`unsigned.transaction_id`): only
+     * on this device's own events, as the server shows it to the device that
+     * sent it; none longer than 255 bytes. What `settle_returned_write`
+     * matches a write by.
+     */
+    public var transactionId: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(eventId: String, sender: String, 
+        /**
+         * `origin_server_ts`, in milliseconds.
+         */originServerTs: UInt64, 
+        /**
+         * In `1..=100_000`.
+         */seq: UInt32, 
+        /**
+         * Its operation, compact JSON; none if it cannot be read (the action
+         * still counts).
+         */opJson: String?, 
+        /**
+         * It carries a state within the bounds.
+         */hasState: Bool, 
+        /**
+         * Whom it mentions: at most 50, none longer than 255 bytes.
+         */mentions: [String], 
+        /**
+         * The transaction ID it was sent under (`unsigned.transaction_id`): only
+         * on this device's own events, as the server shows it to the device that
+         * sent it; none longer than 255 bytes. What `settle_returned_write`
+         * matches a write by.
+         */transactionId: String?) {
+        self.eventId = eventId
+        self.sender = sender
+        self.originServerTs = originServerTs
+        self.seq = seq
+        self.opJson = opJson
+        self.hasState = hasState
+        self.mentions = mentions
+        self.transactionId = transactionId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralParsedAction: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralParsedAction: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralParsedAction {
+        return
+            try SpiralParsedAction(
+                eventId: FfiConverterString.read(from: &buf), 
+                sender: FfiConverterString.read(from: &buf), 
+                originServerTs: FfiConverterUInt64.read(from: &buf), 
+                seq: FfiConverterUInt32.read(from: &buf), 
+                opJson: FfiConverterOptionString.read(from: &buf), 
+                hasState: FfiConverterBool.read(from: &buf), 
+                mentions: FfiConverterSequenceString.read(from: &buf), 
+                transactionId: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralParsedAction, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.eventId, into: &buf)
+        FfiConverterString.write(value.sender, into: &buf)
+        FfiConverterUInt64.write(value.originServerTs, into: &buf)
+        FfiConverterUInt32.write(value.seq, into: &buf)
+        FfiConverterOptionString.write(value.opJson, into: &buf)
+        FfiConverterBool.write(value.hasState, into: &buf)
+        FfiConverterSequenceString.write(value.mentions, into: &buf)
+        FfiConverterOptionString.write(value.transactionId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralParsedAction_lift(_ buf: RustBuffer) throws -> SpiralParsedAction {
+    return try FfiConverterTypeSpiralParsedAction.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralParsedAction_lower(_ value: SpiralParsedAction) -> RustBuffer {
+    return FfiConverterTypeSpiralParsedAction.lower(value)
+}
+
+
+/**
+ * A comment on its way.
+ */
+public struct SpiralPendingComment: Equatable, Hashable {
+    /**
+     * The idempotency key.
+     */
+    public var key: String
+    /**
+     * The post it is on.
+     */
+    public var post: String
+    /**
+     * Where it stands.
+     */
+    public var delivery: SpiralDelivery
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The idempotency key.
+         */key: String, 
+        /**
+         * The post it is on.
+         */post: String, 
+        /**
+         * Where it stands.
+         */delivery: SpiralDelivery) {
+        self.key = key
+        self.post = post
+        self.delivery = delivery
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralPendingComment: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPendingComment: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPendingComment {
+        return
+            try SpiralPendingComment(
+                key: FfiConverterString.read(from: &buf), 
+                post: FfiConverterString.read(from: &buf), 
+                delivery: FfiConverterTypeSpiralDelivery.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPendingComment, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.key, into: &buf)
+        FfiConverterString.write(value.post, into: &buf)
+        FfiConverterTypeSpiralDelivery.write(value.delivery, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPendingComment_lift(_ buf: RustBuffer) throws -> SpiralPendingComment {
+    return try FfiConverterTypeSpiralPendingComment.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPendingComment_lower(_ value: SpiralPendingComment) -> RustBuffer {
+    return FfiConverterTypeSpiralPendingComment.lower(value)
+}
+
+
+/**
+ * A post on its way.
+ */
+public struct SpiralPendingPost: Equatable, Hashable {
+    /**
+     * The idempotency key, the composer's draft key.
+     */
+    public var key: String
+    /**
+     * Where it stands.
+     */
+    public var delivery: SpiralDelivery
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The idempotency key, the composer's draft key.
+         */key: String, 
+        /**
+         * Where it stands.
+         */delivery: SpiralDelivery) {
+        self.key = key
+        self.delivery = delivery
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralPendingPost: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPendingPost: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPendingPost {
+        return
+            try SpiralPendingPost(
+                key: FfiConverterString.read(from: &buf), 
+                delivery: FfiConverterTypeSpiralDelivery.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPendingPost, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.key, into: &buf)
+        FfiConverterTypeSpiralDelivery.write(value.delivery, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPendingPost_lift(_ buf: RustBuffer) throws -> SpiralPendingPost {
+    return try FfiConverterTypeSpiralPendingPost.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPendingPost_lower(_ value: SpiralPendingPost) -> RustBuffer {
+    return FfiConverterTypeSpiralPendingPost.lower(value)
+}
+
+
+/**
+ * A write of this user's still on the way: sent, not yet read back.
+ */
+public struct SpiralPendingWrite: Equatable, Hashable {
+    /**
+     * The operation, compact JSON.
+     */
+    public var opJson: String
+    /**
+     * The `seq` it was sent with.
+     */
+    public var seq: UInt32
+    /**
+     * It is a lost write sent again (`SpiralWriteOutcome::Resend`): if it
+     * loses too, it is not sent a third time. `false` for a write the person
+     * made.
+     */
+    public var isResend: Bool
+    /**
+     * The transaction ID every try of it goes under:
+     * `SpiralPreparedWrite::transaction_id` for a write the person made,
+     * `SpiralWriteOutcome::Resend`'s `transaction_id` for a resend. The app
+     * keeps it for as long as the write; `settle_returned_write` finds the
+     * write's event by it.
+     */
+    public var transactionId: String
+    /**
+     * Whom the write's action mentions: `SpiralWriteSummary::mentions` for a
+     * write the person made; a resend keeps the lost write's.
+     */
+    public var mentions: [String]
+    /**
+     * The moves the write answers: `SpiralWriteSummary::answers` for a write
+     * the person made; a resend keeps the lost write's.
+     */
+    public var answers: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The operation, compact JSON.
+         */opJson: String, 
+        /**
+         * The `seq` it was sent with.
+         */seq: UInt32, 
+        /**
+         * It is a lost write sent again (`SpiralWriteOutcome::Resend`): if it
+         * loses too, it is not sent a third time. `false` for a write the person
+         * made.
+         */isResend: Bool, 
+        /**
+         * The transaction ID every try of it goes under:
+         * `SpiralPreparedWrite::transaction_id` for a write the person made,
+         * `SpiralWriteOutcome::Resend`'s `transaction_id` for a resend. The app
+         * keeps it for as long as the write; `settle_returned_write` finds the
+         * write's event by it.
+         */transactionId: String, 
+        /**
+         * Whom the write's action mentions: `SpiralWriteSummary::mentions` for a
+         * write the person made; a resend keeps the lost write's.
+         */mentions: [String], 
+        /**
+         * The moves the write answers: `SpiralWriteSummary::answers` for a write
+         * the person made; a resend keeps the lost write's.
+         */answers: [String]) {
+        self.opJson = opJson
+        self.seq = seq
+        self.isResend = isResend
+        self.transactionId = transactionId
+        self.mentions = mentions
+        self.answers = answers
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralPendingWrite: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPendingWrite: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPendingWrite {
+        return
+            try SpiralPendingWrite(
+                opJson: FfiConverterString.read(from: &buf), 
+                seq: FfiConverterUInt32.read(from: &buf), 
+                isResend: FfiConverterBool.read(from: &buf), 
+                transactionId: FfiConverterString.read(from: &buf), 
+                mentions: FfiConverterSequenceString.read(from: &buf), 
+                answers: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPendingWrite, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.opJson, into: &buf)
+        FfiConverterUInt32.write(value.seq, into: &buf)
+        FfiConverterBool.write(value.isResend, into: &buf)
+        FfiConverterString.write(value.transactionId, into: &buf)
+        FfiConverterSequenceString.write(value.mentions, into: &buf)
+        FfiConverterSequenceString.write(value.answers, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPendingWrite_lift(_ buf: RustBuffer) throws -> SpiralPendingWrite {
+    return try FfiConverterTypeSpiralPendingWrite.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPendingWrite_lower(_ value: SpiralPendingWrite) -> RustBuffer {
+    return FfiConverterTypeSpiralPendingWrite.lower(value)
+}
+
+
+/**
+ * Where the platform is.
+ */
+public struct SpiralPlatformConfig: Equatable, Hashable {
+    /**
+     * The platform's base URL; the stream is `{base_url}/api/v1/sync`.
+     */
+    public var baseUrl: String
+    /**
+     * The app's language (not the device's list), for `Accept-Language`.
+     */
+    public var language: String?
+    /**
+     * A `User-Agent` of the app's, when the client should not send its own.
+     */
+    public var userAgent: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The platform's base URL; the stream is `{base_url}/api/v1/sync`.
+         */baseUrl: String, 
+        /**
+         * The app's language (not the device's list), for `Accept-Language`.
+         */language: String?, 
+        /**
+         * A `User-Agent` of the app's, when the client should not send its own.
+         */userAgent: String?) {
+        self.baseUrl = baseUrl
+        self.language = language
+        self.userAgent = userAgent
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralPlatformConfig: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPlatformConfig: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPlatformConfig {
+        return
+            try SpiralPlatformConfig(
+                baseUrl: FfiConverterString.read(from: &buf), 
+                language: FfiConverterOptionString.read(from: &buf), 
+                userAgent: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPlatformConfig, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.baseUrl, into: &buf)
+        FfiConverterOptionString.write(value.language, into: &buf)
+        FfiConverterOptionString.write(value.userAgent, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPlatformConfig_lift(_ buf: RustBuffer) throws -> SpiralPlatformConfig {
+    return try FfiConverterTypeSpiralPlatformConfig.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPlatformConfig_lower(_ value: SpiralPlatformConfig) -> RustBuffer {
+    return FfiConverterTypeSpiralPlatformConfig.lower(value)
+}
+
+
+/**
+ * One of the person's agents and the DM the backend made with them for the
+ * person: an entry of the backend's agent list (`agent_user_id`,
+ * `owner_dm_room_id`).
+ */
+public struct SpiralPostAgentDm: Equatable, Hashable {
+    /**
+     * The agent.
+     */
+    public var agentUserId: String
+    /**
+     * The room of the agent's DM with the person.
+     */
+    public var ownerDmRoomId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The agent.
+         */agentUserId: String, 
+        /**
+         * The room of the agent's DM with the person.
+         */ownerDmRoomId: String) {
+        self.agentUserId = agentUserId
+        self.ownerDmRoomId = ownerDmRoomId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralPostAgentDm: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPostAgentDm: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPostAgentDm {
+        return
+            try SpiralPostAgentDm(
+                agentUserId: FfiConverterString.read(from: &buf), 
+                ownerDmRoomId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPostAgentDm, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.agentUserId, into: &buf)
+        FfiConverterString.write(value.ownerDmRoomId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostAgentDm_lift(_ buf: RustBuffer) throws -> SpiralPostAgentDm {
+    return try FfiConverterTypeSpiralPostAgentDm.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostAgentDm_lower(_ value: SpiralPostAgentDm) -> RustBuffer {
+    return FfiConverterTypeSpiralPostAgentDm.lower(value)
+}
+
+
+/**
+ * An artifact a reader may mount: its digest was the one the post claims,
+ * and its bytes are a container.
+ */
+public struct SpiralPostArtifact: Equatable, Hashable {
+    /**
+     * The lowercase hex SHA-256 of the packed bytes.
+     */
+    public var digest: String
+    public var manifest: SpiralPostManifest
+    /**
+     * The entry module's bytes, as packed: UTF-8.
+     */
+    public var source: Data
+    public var packedByteCount: UInt64
+    /**
+     * The module is compiled already (its entry is `app.js`): the frame
+     * need not load the compiler. A claim, not trust.
+     */
+    public var isCompiled: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The lowercase hex SHA-256 of the packed bytes.
+         */digest: String, manifest: SpiralPostManifest, 
+        /**
+         * The entry module's bytes, as packed: UTF-8.
+         */source: Data, packedByteCount: UInt64, 
+        /**
+         * The module is compiled already (its entry is `app.js`): the frame
+         * need not load the compiler. A claim, not trust.
+         */isCompiled: Bool) {
+        self.digest = digest
+        self.manifest = manifest
+        self.source = source
+        self.packedByteCount = packedByteCount
+        self.isCompiled = isCompiled
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralPostArtifact: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPostArtifact: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPostArtifact {
+        return
+            try SpiralPostArtifact(
+                digest: FfiConverterString.read(from: &buf), 
+                manifest: FfiConverterTypeSpiralPostManifest.read(from: &buf), 
+                source: FfiConverterData.read(from: &buf), 
+                packedByteCount: FfiConverterUInt64.read(from: &buf), 
+                isCompiled: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPostArtifact, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.digest, into: &buf)
+        FfiConverterTypeSpiralPostManifest.write(value.manifest, into: &buf)
+        FfiConverterData.write(value.source, into: &buf)
+        FfiConverterUInt64.write(value.packedByteCount, into: &buf)
+        FfiConverterBool.write(value.isCompiled, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostArtifact_lift(_ buf: RustBuffer) throws -> SpiralPostArtifact {
+    return try FfiConverterTypeSpiralPostArtifact.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostArtifact_lower(_ value: SpiralPostArtifact) -> RustBuffer {
+    return FfiConverterTypeSpiralPostArtifact.lower(value)
+}
+
+
+/**
+ * The document an artifact runs in and its `Content-Security-Policy`.
+ */
+public struct SpiralPostDocument: Equatable, Hashable {
+    /**
+     * The HTML, served as `text/html` on the artifact's origin.
+     */
+    public var html: String
+    /**
+     * The policy for the document and every runtime file served on the
+     * artifact's origin.
+     */
+    public var csp: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The HTML, served as `text/html` on the artifact's origin.
+         */html: String, 
+        /**
+         * The policy for the document and every runtime file served on the
+         * artifact's origin.
+         */csp: String) {
+        self.html = html
+        self.csp = csp
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralPostDocument: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPostDocument: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPostDocument {
+        return
+            try SpiralPostDocument(
+                html: FfiConverterString.read(from: &buf), 
+                csp: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPostDocument, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.html, into: &buf)
+        FfiConverterString.write(value.csp, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostDocument_lift(_ buf: RustBuffer) throws -> SpiralPostDocument {
+    return try FfiConverterTypeSpiralPostDocument.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostDocument_lower(_ value: SpiralPostDocument) -> RustBuffer {
+    return FfiConverterTypeSpiralPostDocument.lower(value)
+}
+
+
+/**
+ * An artifact's manifest: its text as packed, and what it says. Which
+ * fields a post must have is the mount's to decide
+ * (`spiral_post_mount_verdict`), so `app_id`, `runtime` and `capabilities`
+ * are absent when they are missing or not what they must be; the optional
+ * fields take their defaults then.
+ */
+public struct SpiralPostManifest: Equatable, Hashable {
+    /**
+     * The manifest's text, exactly as packed: what a publisher packs again
+     * to reproduce the same digest.
+     */
+    public var json: String
+    /**
+     * The name the module is packed under: `app.jsx` or `app.js` from every
+     * packer; one plain file name, never a path.
+     */
+    public var entry: String
+    /**
+     * `app_id`, a string that is not empty.
+     */
+    public var appId: String?
+    /**
+     * `runtime` as written, blank included.
+     */
+    public var runtime: String?
+    /**
+     * `capabilities` as asked for: a list of strings.
+     */
+    public var capabilities: [String]?
+    /**
+     * `aspect` as written, `w:h`; `1:1` when it is not a string. The row's
+     * shape is `spiral_post_display_aspect`'s.
+     */
+    public var aspect: String
+    /**
+     * `state_channel`; `matrix` when it is not a string.
+     */
+    public var stateChannel: String
+    /**
+     * `limits.max_state_bytes`, an integer from 0 to 2^53 - 1; 16,384
+     * otherwise.
+     */
+    public var maxStateBytes: UInt64
+    /**
+     * The generation thread the post came from, when the manifest names
+     * both its room and its root.
+     */
+    public var origin: SpiralPostOrigin?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The manifest's text, exactly as packed: what a publisher packs again
+         * to reproduce the same digest.
+         */json: String, 
+        /**
+         * The name the module is packed under: `app.jsx` or `app.js` from every
+         * packer; one plain file name, never a path.
+         */entry: String, 
+        /**
+         * `app_id`, a string that is not empty.
+         */appId: String?, 
+        /**
+         * `runtime` as written, blank included.
+         */runtime: String?, 
+        /**
+         * `capabilities` as asked for: a list of strings.
+         */capabilities: [String]?, 
+        /**
+         * `aspect` as written, `w:h`; `1:1` when it is not a string. The row's
+         * shape is `spiral_post_display_aspect`'s.
+         */aspect: String, 
+        /**
+         * `state_channel`; `matrix` when it is not a string.
+         */stateChannel: String, 
+        /**
+         * `limits.max_state_bytes`, an integer from 0 to 2^53 - 1; 16,384
+         * otherwise.
+         */maxStateBytes: UInt64, 
+        /**
+         * The generation thread the post came from, when the manifest names
+         * both its room and its root.
+         */origin: SpiralPostOrigin?) {
+        self.json = json
+        self.entry = entry
+        self.appId = appId
+        self.runtime = runtime
+        self.capabilities = capabilities
+        self.aspect = aspect
+        self.stateChannel = stateChannel
+        self.maxStateBytes = maxStateBytes
+        self.origin = origin
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralPostManifest: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPostManifest: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPostManifest {
+        return
+            try SpiralPostManifest(
+                json: FfiConverterString.read(from: &buf), 
+                entry: FfiConverterString.read(from: &buf), 
+                appId: FfiConverterOptionString.read(from: &buf), 
+                runtime: FfiConverterOptionString.read(from: &buf), 
+                capabilities: FfiConverterOptionSequenceString.read(from: &buf), 
+                aspect: FfiConverterString.read(from: &buf), 
+                stateChannel: FfiConverterString.read(from: &buf), 
+                maxStateBytes: FfiConverterUInt64.read(from: &buf), 
+                origin: FfiConverterOptionTypeSpiralPostOrigin.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPostManifest, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.json, into: &buf)
+        FfiConverterString.write(value.entry, into: &buf)
+        FfiConverterOptionString.write(value.appId, into: &buf)
+        FfiConverterOptionString.write(value.runtime, into: &buf)
+        FfiConverterOptionSequenceString.write(value.capabilities, into: &buf)
+        FfiConverterString.write(value.aspect, into: &buf)
+        FfiConverterString.write(value.stateChannel, into: &buf)
+        FfiConverterUInt64.write(value.maxStateBytes, into: &buf)
+        FfiConverterOptionTypeSpiralPostOrigin.write(value.origin, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostManifest_lift(_ buf: RustBuffer) throws -> SpiralPostManifest {
+    return try FfiConverterTypeSpiralPostManifest.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostManifest_lower(_ value: SpiralPostManifest) -> RustBuffer {
+    return FfiConverterTypeSpiralPostManifest.lower(value)
+}
+
+
+/**
+ * The generation thread a post came from: the DM with its agent and the
+ * thread's root, for «Change» on a published post.
+ */
+public struct SpiralPostOrigin: Equatable, Hashable {
+    public var roomId: String
+    public var threadRoot: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(roomId: String, threadRoot: String) {
+        self.roomId = roomId
+        self.threadRoot = threadRoot
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralPostOrigin: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPostOrigin: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPostOrigin {
+        return
+            try SpiralPostOrigin(
+                roomId: FfiConverterString.read(from: &buf), 
+                threadRoot: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPostOrigin, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.roomId, into: &buf)
+        FfiConverterString.write(value.threadRoot, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostOrigin_lift(_ buf: RustBuffer) throws -> SpiralPostOrigin {
+    return try FfiConverterTypeSpiralPostOrigin.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostOrigin_lower(_ value: SpiralPostOrigin) -> RustBuffer {
+    return FfiConverterTypeSpiralPostOrigin.lower(value)
+}
+
+
+/**
+ * What merges of a post. Its content stays with the app, by `id`.
+ */
+public struct SpiralPostValues: Equatable, Hashable {
+    /**
+     * Its id, lower-case.
+     */
+    public var id: String
+    /**
+     * Its author's MXID.
+     */
+    public var authorId: String
+    /**
+     * The person is its author.
+     */
+    public var isAuthor: Bool
+    /**
+     * Where it stands.
+     */
+    public var state: SpiralPostState
+    /**
+     * Its numbers.
+     */
+    public var counts: SpiralCounts
+    /**
+     * The person likes it.
+     */
+    public var liked: Bool
+    /**
+     * The person hid it.
+     */
+    public var hidden: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Its id, lower-case.
+         */id: String, 
+        /**
+         * Its author's MXID.
+         */authorId: String, 
+        /**
+         * The person is its author.
+         */isAuthor: Bool, 
+        /**
+         * Where it stands.
+         */state: SpiralPostState, 
+        /**
+         * Its numbers.
+         */counts: SpiralCounts, 
+        /**
+         * The person likes it.
+         */liked: Bool, 
+        /**
+         * The person hid it.
+         */hidden: Bool) {
+        self.id = id
+        self.authorId = authorId
+        self.isAuthor = isAuthor
+        self.state = state
+        self.counts = counts
+        self.liked = liked
+        self.hidden = hidden
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralPostValues: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPostValues: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPostValues {
+        return
+            try SpiralPostValues(
+                id: FfiConverterString.read(from: &buf), 
+                authorId: FfiConverterString.read(from: &buf), 
+                isAuthor: FfiConverterBool.read(from: &buf), 
+                state: FfiConverterTypeSpiralPostState.read(from: &buf), 
+                counts: FfiConverterTypeSpiralCounts.read(from: &buf), 
+                liked: FfiConverterBool.read(from: &buf), 
+                hidden: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPostValues, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.authorId, into: &buf)
+        FfiConverterBool.write(value.isAuthor, into: &buf)
+        FfiConverterTypeSpiralPostState.write(value.state, into: &buf)
+        FfiConverterTypeSpiralCounts.write(value.counts, into: &buf)
+        FfiConverterBool.write(value.liked, into: &buf)
+        FfiConverterBool.write(value.hidden, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostValues_lift(_ buf: RustBuffer) throws -> SpiralPostValues {
+    return try FfiConverterTypeSpiralPostValues.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostValues_lower(_ value: SpiralPostValues) -> RustBuffer {
+    return FfiConverterTypeSpiralPostValues.lower(value)
+}
+
+
+/**
+ * A write that may go out.
+ */
+public struct SpiralPreparedWrite: Equatable, Hashable {
+    /**
+     * The state with everything pending and this write applied: shown at
+     * once, before the round trip.
+     */
+    public var echoStateJson: String
+    /**
+     * The `seq` the action carries.
+     */
+    public var seq: UInt32
+    /**
+     * The transaction ID to send the action under
+     * (`Room::send_raw_returning_event_id`'s `transaction_id`), on its first
+     * send and on every try of the app's own: a try whose answer was lost is
+     * the same event at the server, never a second one. Random and fresh for
+     * every write; kept on the write's `SpiralPendingWrite`.
+     */
+    public var transactionId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The state with everything pending and this write applied: shown at
+         * once, before the round trip.
+         */echoStateJson: String, 
+        /**
+         * The `seq` the action carries.
+         */seq: UInt32, 
+        /**
+         * The transaction ID to send the action under
+         * (`Room::send_raw_returning_event_id`'s `transaction_id`), on its first
+         * send and on every try of the app's own: a try whose answer was lost is
+         * the same event at the server, never a second one. Random and fresh for
+         * every write; kept on the write's `SpiralPendingWrite`.
+         */transactionId: String) {
+        self.echoStateJson = echoStateJson
+        self.seq = seq
+        self.transactionId = transactionId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralPreparedWrite: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPreparedWrite: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPreparedWrite {
+        return
+            try SpiralPreparedWrite(
+                echoStateJson: FfiConverterString.read(from: &buf), 
+                seq: FfiConverterUInt32.read(from: &buf), 
+                transactionId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPreparedWrite, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.echoStateJson, into: &buf)
+        FfiConverterUInt32.write(value.seq, into: &buf)
+        FfiConverterString.write(value.transactionId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPreparedWrite_lift(_ buf: RustBuffer) throws -> SpiralPreparedWrite {
+    return try FfiConverterTypeSpiralPreparedWrite.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPreparedWrite_lower(_ value: SpiralPreparedWrite) -> RustBuffer {
+    return FfiConverterTypeSpiralPreparedWrite.lower(value)
+}
+
+
+/**
+ * A tool as everyone in the room sees it (`ToolsBannerEntry.Tool`).
+ */
+public struct SpiralPublicTool: Equatable, Hashable {
+    public var toolId: String?
+    public var kind: String
+    public var trigger: String
+    public var targetLanguage: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(toolId: String?, kind: String, trigger: String, targetLanguage: String?) {
+        self.toolId = toolId
+        self.kind = kind
+        self.trigger = trigger
+        self.targetLanguage = targetLanguage
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralPublicTool: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPublicTool: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPublicTool {
+        return
+            try SpiralPublicTool(
+                toolId: FfiConverterOptionString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                trigger: FfiConverterString.read(from: &buf), 
+                targetLanguage: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPublicTool, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.toolId, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterString.write(value.trigger, into: &buf)
+        FfiConverterOptionString.write(value.targetLanguage, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPublicTool_lift(_ buf: RustBuffer) throws -> SpiralPublicTool {
+    return try FfiConverterTypeSpiralPublicTool.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPublicTool_lower(_ value: SpiralPublicTool) -> RustBuffer {
+    return FfiConverterTypeSpiralPublicTool.lower(value)
+}
+
+
+/**
+ * Where a generation thread's draft goes.
+ */
+public struct SpiralPublishDestination: Equatable, Hashable {
+    /**
+     * The published post «Update the post» replaces in place (an
+     * `m.replace` of `update.event_id` in `update.room_id`); `None` when
+     * there is none to update.
+     */
+    public var update: SpiralLivePostMarker?
+    /**
+     * The room a new post goes into: «Send», or «Publish as new».
+     */
+    public var publishRoomId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The published post «Update the post» replaces in place (an
+         * `m.replace` of `update.event_id` in `update.room_id`); `None` when
+         * there is none to update.
+         */update: SpiralLivePostMarker?, 
+        /**
+         * The room a new post goes into: «Send», or «Publish as new».
+         */publishRoomId: String) {
+        self.update = update
+        self.publishRoomId = publishRoomId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralPublishDestination: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPublishDestination: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPublishDestination {
+        return
+            try SpiralPublishDestination(
+                update: FfiConverterOptionTypeSpiralLivePostMarker.read(from: &buf), 
+                publishRoomId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPublishDestination, into buf: inout [UInt8]) {
+        FfiConverterOptionTypeSpiralLivePostMarker.write(value.update, into: &buf)
+        FfiConverterString.write(value.publishRoomId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPublishDestination_lift(_ buf: RustBuffer) throws -> SpiralPublishDestination {
+    return try FfiConverterTypeSpiralPublishDestination.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPublishDestination_lower(_ value: SpiralPublishDestination) -> RustBuffer {
+    return FfiConverterTypeSpiralPublishDestination.lower(value)
+}
+
+
+/**
+ * A redacted event that is, or may have been, an action.
+ */
+public struct SpiralRedaction: Equatable, Hashable {
+    public var eventId: String
+    /**
+     * Still typed `com.spiral.app.action`: every post counts it. Otherwise a
+     * redacted `m.room.encrypted`, which counts only for the post that knows
+     * an action by its ID.
+     */
+    public var isAction: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(eventId: String, 
+        /**
+         * Still typed `com.spiral.app.action`: every post counts it. Otherwise a
+         * redacted `m.room.encrypted`, which counts only for the post that knows
+         * an action by its ID.
+         */isAction: Bool) {
+        self.eventId = eventId
+        self.isAction = isAction
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralRedaction: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralRedaction: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralRedaction {
+        return
+            try SpiralRedaction(
+                eventId: FfiConverterString.read(from: &buf), 
+                isAction: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralRedaction, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.eventId, into: &buf)
+        FfiConverterBool.write(value.isAction, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRedaction_lift(_ buf: RustBuffer) throws -> SpiralRedaction {
+    return try FfiConverterTypeSpiralRedaction.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRedaction_lower(_ value: SpiralRedaction) -> RustBuffer {
+    return FfiConverterTypeSpiralRedaction.lower(value)
+}
+
+
+/**
+ * A person of the room a post is for, as a thread's root names them.
+ */
+public struct SpiralRequestMember: Equatable, Hashable {
+    public var userId: String
+    public var name: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(userId: String, name: String) {
+        self.userId = userId
+        self.name = name
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralRequestMember: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralRequestMember: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralRequestMember {
+        return
+            try SpiralRequestMember(
+                userId: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralRequestMember, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.userId, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRequestMember_lift(_ buf: RustBuffer) throws -> SpiralRequestMember {
+    return try FfiConverterTypeSpiralRequestMember.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRequestMember_lower(_ value: SpiralRequestMember) -> RustBuffer {
+    return FfiConverterTypeSpiralRequestMember.lower(value)
+}
+
+
+/**
+ * A write of this user's whose event is back, found by its transaction ID.
+ */
+public struct SpiralReturnedWrite: Equatable, Hashable {
+    /**
+     * Its event: the first in room order under its transaction ID. The write
+     * is known by it from now on.
+     */
+    public var eventId: String
+    /**
+     * What becomes of the write, done as `settle_own_write`'s answer is.
+     */
+    public var outcome: SpiralWriteOutcome
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Its event: the first in room order under its transaction ID. The write
+         * is known by it from now on.
+         */eventId: String, 
+        /**
+         * What becomes of the write, done as `settle_own_write`'s answer is.
+         */outcome: SpiralWriteOutcome) {
+        self.eventId = eventId
+        self.outcome = outcome
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralReturnedWrite: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralReturnedWrite: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralReturnedWrite {
+        return
+            try SpiralReturnedWrite(
+                eventId: FfiConverterString.read(from: &buf), 
+                outcome: FfiConverterTypeSpiralWriteOutcome.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralReturnedWrite, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.eventId, into: &buf)
+        FfiConverterTypeSpiralWriteOutcome.write(value.outcome, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralReturnedWrite_lift(_ buf: RustBuffer) throws -> SpiralReturnedWrite {
+    return try FfiConverterTypeSpiralReturnedWrite.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralReturnedWrite_lower(_ value: SpiralReturnedWrite) -> RustBuffer {
+    return FfiConverterTypeSpiralReturnedWrite.lower(value)
+}
+
+
+/**
+ * One tool of the room's read (`RoomToolView`). `tool_id`, `params` and
+ * `trigger` come only for the reader's own agents.
+ */
+public struct SpiralRoomTool: Equatable, Hashable {
+    /**
+     * What a list keys the row by: the tool's id, else its place in the read.
+     */
+    public var id: String
+    public var toolId: String?
+    public var toolKind: String
+    public var triggerKind: String
+    public var targetLanguage: String?
+    public var params: SpiralToolParams?
+    public var trigger: SpiralTriggerKind?
+    public var appliesToViewer: SpiralToolAppliesToViewer
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * What a list keys the row by: the tool's id, else its place in the read.
+         */id: String, toolId: String?, toolKind: String, triggerKind: String, targetLanguage: String?, params: SpiralToolParams?, trigger: SpiralTriggerKind?, appliesToViewer: SpiralToolAppliesToViewer) {
+        self.id = id
+        self.toolId = toolId
+        self.toolKind = toolKind
+        self.triggerKind = triggerKind
+        self.targetLanguage = targetLanguage
+        self.params = params
+        self.trigger = trigger
+        self.appliesToViewer = appliesToViewer
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralRoomTool: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralRoomTool: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralRoomTool {
+        return
+            try SpiralRoomTool(
+                id: FfiConverterString.read(from: &buf), 
+                toolId: FfiConverterOptionString.read(from: &buf), 
+                toolKind: FfiConverterString.read(from: &buf), 
+                triggerKind: FfiConverterString.read(from: &buf), 
+                targetLanguage: FfiConverterOptionString.read(from: &buf), 
+                params: FfiConverterOptionTypeSpiralToolParams.read(from: &buf), 
+                trigger: FfiConverterOptionTypeSpiralTriggerKind.read(from: &buf), 
+                appliesToViewer: FfiConverterTypeSpiralToolAppliesToViewer.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralRoomTool, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterOptionString.write(value.toolId, into: &buf)
+        FfiConverterString.write(value.toolKind, into: &buf)
+        FfiConverterString.write(value.triggerKind, into: &buf)
+        FfiConverterOptionString.write(value.targetLanguage, into: &buf)
+        FfiConverterOptionTypeSpiralToolParams.write(value.params, into: &buf)
+        FfiConverterOptionTypeSpiralTriggerKind.write(value.trigger, into: &buf)
+        FfiConverterTypeSpiralToolAppliesToViewer.write(value.appliesToViewer, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRoomTool_lift(_ buf: RustBuffer) throws -> SpiralRoomTool {
+    return try FfiConverterTypeSpiralRoomTool.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRoomTool_lower(_ value: SpiralRoomTool) -> RustBuffer {
+    return FfiConverterTypeSpiralRoomTool.lower(value)
+}
+
+
+/**
+ * The room's read, `GET /rooms/{room}/tools`.
+ */
+public struct SpiralRoomTools: Equatable, Hashable {
+    public var roomId: String
+    public var agents: [SpiralRoomToolsAgent]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(roomId: String, agents: [SpiralRoomToolsAgent]) {
+        self.roomId = roomId
+        self.agents = agents
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralRoomTools: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralRoomTools: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralRoomTools {
+        return
+            try SpiralRoomTools(
+                roomId: FfiConverterString.read(from: &buf), 
+                agents: FfiConverterSequenceTypeSpiralRoomToolsAgent.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralRoomTools, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.roomId, into: &buf)
+        FfiConverterSequenceTypeSpiralRoomToolsAgent.write(value.agents, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRoomTools_lift(_ buf: RustBuffer) throws -> SpiralRoomTools {
+    return try FfiConverterTypeSpiralRoomTools.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRoomTools_lower(_ value: SpiralRoomTools) -> RustBuffer {
+    return FfiConverterTypeSpiralRoomTools.lower(value)
+}
+
+
+/**
+ * One agent joined to the room. `is_mine` alone says who may change its
+ * tools.
+ */
+public struct SpiralRoomToolsAgent: Equatable, Hashable {
+    public var agentId: String
+    public var matrixUserId: String
+    public var displayName: String
+    public var ownerUserId: String?
+    public var isMine: Bool
+    public var tools: [SpiralRoomTool]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(agentId: String, matrixUserId: String, displayName: String, ownerUserId: String?, isMine: Bool, tools: [SpiralRoomTool]) {
+        self.agentId = agentId
+        self.matrixUserId = matrixUserId
+        self.displayName = displayName
+        self.ownerUserId = ownerUserId
+        self.isMine = isMine
+        self.tools = tools
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralRoomToolsAgent: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralRoomToolsAgent: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralRoomToolsAgent {
+        return
+            try SpiralRoomToolsAgent(
+                agentId: FfiConverterString.read(from: &buf), 
+                matrixUserId: FfiConverterString.read(from: &buf), 
+                displayName: FfiConverterString.read(from: &buf), 
+                ownerUserId: FfiConverterOptionString.read(from: &buf), 
+                isMine: FfiConverterBool.read(from: &buf), 
+                tools: FfiConverterSequenceTypeSpiralRoomTool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralRoomToolsAgent, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.agentId, into: &buf)
+        FfiConverterString.write(value.matrixUserId, into: &buf)
+        FfiConverterString.write(value.displayName, into: &buf)
+        FfiConverterOptionString.write(value.ownerUserId, into: &buf)
+        FfiConverterBool.write(value.isMine, into: &buf)
+        FfiConverterSequenceTypeSpiralRoomTool.write(value.tools, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRoomToolsAgent_lift(_ buf: RustBuffer) throws -> SpiralRoomToolsAgent {
+    return try FfiConverterTypeSpiralRoomToolsAgent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRoomToolsAgent_lower(_ value: SpiralRoomToolsAgent) -> RustBuffer {
+    return FfiConverterTypeSpiralRoomToolsAgent.lower(value)
+}
+
+
+/**
+ * What the arm form holds. The members outlive a change of scope.
+ */
+public struct SpiralToolForm: Equatable, Hashable {
+    public var kind: SpiralToolKind
+    public var language: String
+    public var instruction: String
+    public var scope: SpiralToolFormScope
+    public var members: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: SpiralToolKind, language: String, instruction: String, scope: SpiralToolFormScope, members: [String]) {
+        self.kind = kind
+        self.language = language
+        self.instruction = instruction
+        self.scope = scope
+        self.members = members
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralToolForm: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolForm: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolForm {
+        return
+            try SpiralToolForm(
+                kind: FfiConverterTypeSpiralToolKind.read(from: &buf), 
+                language: FfiConverterString.read(from: &buf), 
+                instruction: FfiConverterString.read(from: &buf), 
+                scope: FfiConverterTypeSpiralToolFormScope.read(from: &buf), 
+                members: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralToolForm, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralToolKind.write(value.kind, into: &buf)
+        FfiConverterString.write(value.language, into: &buf)
+        FfiConverterString.write(value.instruction, into: &buf)
+        FfiConverterTypeSpiralToolFormScope.write(value.scope, into: &buf)
+        FfiConverterSequenceString.write(value.members, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolForm_lift(_ buf: RustBuffer) throws -> SpiralToolForm {
+    return try FfiConverterTypeSpiralToolForm.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolForm_lower(_ value: SpiralToolForm) -> RustBuffer {
+    return FfiConverterTypeSpiralToolForm.lower(value)
+}
+
+
+/**
+ * A tool's name before it is words: its kind, and the language of
+ * `translate` and `live_translate`, or `rephrase`'s instruction in its
+ * owner's list.
+ */
+public struct SpiralToolLabel: Equatable, Hashable {
+    /**
+     * The kind's tag, a newer one's included.
+     */
+    public var kind: String
+    /**
+     * `None` for a kind newer than this build: a generic word, never the tag.
+     */
+    public var toolKind: SpiralToolKind?
+    public var language: String?
+    public var instruction: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The kind's tag, a newer one's included.
+         */kind: String, 
+        /**
+         * `None` for a kind newer than this build: a generic word, never the tag.
+         */toolKind: SpiralToolKind?, language: String?, instruction: String?) {
+        self.kind = kind
+        self.toolKind = toolKind
+        self.language = language
+        self.instruction = instruction
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralToolLabel: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolLabel: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolLabel {
+        return
+            try SpiralToolLabel(
+                kind: FfiConverterString.read(from: &buf), 
+                toolKind: FfiConverterOptionTypeSpiralToolKind.read(from: &buf), 
+                language: FfiConverterOptionString.read(from: &buf), 
+                instruction: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralToolLabel, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterOptionTypeSpiralToolKind.write(value.toolKind, into: &buf)
+        FfiConverterOptionString.write(value.language, into: &buf)
+        FfiConverterOptionString.write(value.instruction, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolLabel_lift(_ buf: RustBuffer) throws -> SpiralToolLabel {
+    return try FfiConverterTypeSpiralToolLabel.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolLabel_lower(_ value: SpiralToolLabel) -> RustBuffer {
+    return FfiConverterTypeSpiralToolLabel.lower(value)
+}
+
+
+/**
+ * The kinds a screen offers, in this build's order; newer kinds are left out.
+ */
+public struct SpiralToolOffer: Equatable, Hashable {
+    public var kinds: [SpiralToolKind]
+    /**
+     * The section of the kinds that act on messages.
+     */
+    public var text: [SpiralToolKind]
+    /**
+     * The section of the call kinds.
+     */
+    public var calls: [SpiralToolKind]
+    /**
+     * The two quick rows under an own agent without tools.
+     */
+    public var quick: [SpiralToolKind]
+    /**
+     * Whether «All tools» follows the quick rows.
+     */
+    public var hasMoreThanQuick: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kinds: [SpiralToolKind], 
+        /**
+         * The section of the kinds that act on messages.
+         */text: [SpiralToolKind], 
+        /**
+         * The section of the call kinds.
+         */calls: [SpiralToolKind], 
+        /**
+         * The two quick rows under an own agent without tools.
+         */quick: [SpiralToolKind], 
+        /**
+         * Whether «All tools» follows the quick rows.
+         */hasMoreThanQuick: Bool) {
+        self.kinds = kinds
+        self.text = text
+        self.calls = calls
+        self.quick = quick
+        self.hasMoreThanQuick = hasMoreThanQuick
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralToolOffer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolOffer: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolOffer {
+        return
+            try SpiralToolOffer(
+                kinds: FfiConverterSequenceTypeSpiralToolKind.read(from: &buf), 
+                text: FfiConverterSequenceTypeSpiralToolKind.read(from: &buf), 
+                calls: FfiConverterSequenceTypeSpiralToolKind.read(from: &buf), 
+                quick: FfiConverterSequenceTypeSpiralToolKind.read(from: &buf), 
+                hasMoreThanQuick: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralToolOffer, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeSpiralToolKind.write(value.kinds, into: &buf)
+        FfiConverterSequenceTypeSpiralToolKind.write(value.text, into: &buf)
+        FfiConverterSequenceTypeSpiralToolKind.write(value.calls, into: &buf)
+        FfiConverterSequenceTypeSpiralToolKind.write(value.quick, into: &buf)
+        FfiConverterBool.write(value.hasMoreThanQuick, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolOffer_lift(_ buf: RustBuffer) throws -> SpiralToolOffer {
+    return try FfiConverterTypeSpiralToolOffer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolOffer_lower(_ value: SpiralToolOffer) -> RustBuffer {
+    return FfiConverterTypeSpiralToolOffer.lower(value)
+}
+
+
+/**
+ * A tool's row in the chat's tools.
+ */
+public struct SpiralToolRow: Equatable, Hashable {
+    public var title: SpiralToolLabel
+    public var subtitle: SpiralToolRowSubtitle?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(title: SpiralToolLabel, subtitle: SpiralToolRowSubtitle?) {
+        self.title = title
+        self.subtitle = subtitle
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralToolRow: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolRow: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolRow {
+        return
+            try SpiralToolRow(
+                title: FfiConverterTypeSpiralToolLabel.read(from: &buf), 
+                subtitle: FfiConverterOptionTypeSpiralToolRowSubtitle.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralToolRow, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralToolLabel.write(value.title, into: &buf)
+        FfiConverterOptionTypeSpiralToolRowSubtitle.write(value.subtitle, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolRow_lift(_ buf: RustBuffer) throws -> SpiralToolRow {
+    return try FfiConverterTypeSpiralToolRow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolRow_lower(_ value: SpiralToolRow) -> RustBuffer {
+    return FfiConverterTypeSpiralToolRow.lower(value)
+}
+
+
+/**
+ * One item of the banner; `id` is stable while the tool is on.
+ */
+public struct SpiralToolsBannerItem: Equatable, Hashable {
+    public var id: String
+    public var agentUserId: String
+    public var ownerUserId: String
+    public var tool: SpiralPublicTool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, agentUserId: String, ownerUserId: String, tool: SpiralPublicTool) {
+        self.id = id
+        self.agentUserId = agentUserId
+        self.ownerUserId = ownerUserId
+        self.tool = tool
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralToolsBannerItem: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolsBannerItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolsBannerItem {
+        return
+            try SpiralToolsBannerItem(
+                id: FfiConverterString.read(from: &buf), 
+                agentUserId: FfiConverterString.read(from: &buf), 
+                ownerUserId: FfiConverterString.read(from: &buf), 
+                tool: FfiConverterTypeSpiralPublicTool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralToolsBannerItem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.agentUserId, into: &buf)
+        FfiConverterString.write(value.ownerUserId, into: &buf)
+        FfiConverterTypeSpiralPublicTool.write(value.tool, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolsBannerItem_lift(_ buf: RustBuffer) throws -> SpiralToolsBannerItem {
+    return try FfiConverterTypeSpiralToolsBannerItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolsBannerItem_lower(_ value: SpiralToolsBannerItem) -> RustBuffer {
+    return FfiConverterTypeSpiralToolsBannerItem.lower(value)
+}
+
+
+/**
+ * An agent's catalogue in a room.
+ */
+public struct SpiralToolsCatalog: Equatable, Hashable {
+    /**
+     * As the wire has them; [`spiral_tool_offer`] makes the screen's list.
+     */
+    public var availableToolKinds: [String]
+    public var textLanguages: [SpiralCatalogLanguage]
+    public var voiceLanguages: [SpiralCatalogLanguage]
+    /**
+     * The kinds whose arm asks for the person's AI consent first, while it
+     * is off. A kind not here is decided by the arm's own refusal.
+     */
+    public var aiConsentKinds: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * As the wire has them; [`spiral_tool_offer`] makes the screen's list.
+         */availableToolKinds: [String], textLanguages: [SpiralCatalogLanguage], voiceLanguages: [SpiralCatalogLanguage], 
+        /**
+         * The kinds whose arm asks for the person's AI consent first, while it
+         * is off. A kind not here is decided by the arm's own refusal.
+         */aiConsentKinds: [String]) {
+        self.availableToolKinds = availableToolKinds
+        self.textLanguages = textLanguages
+        self.voiceLanguages = voiceLanguages
+        self.aiConsentKinds = aiConsentKinds
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralToolsCatalog: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolsCatalog: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolsCatalog {
+        return
+            try SpiralToolsCatalog(
+                availableToolKinds: FfiConverterSequenceString.read(from: &buf), 
+                textLanguages: FfiConverterSequenceTypeSpiralCatalogLanguage.read(from: &buf), 
+                voiceLanguages: FfiConverterSequenceTypeSpiralCatalogLanguage.read(from: &buf), 
+                aiConsentKinds: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralToolsCatalog, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.availableToolKinds, into: &buf)
+        FfiConverterSequenceTypeSpiralCatalogLanguage.write(value.textLanguages, into: &buf)
+        FfiConverterSequenceTypeSpiralCatalogLanguage.write(value.voiceLanguages, into: &buf)
+        FfiConverterSequenceString.write(value.aiConsentKinds, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolsCatalog_lift(_ buf: RustBuffer) throws -> SpiralToolsCatalog {
+    return try FfiConverterTypeSpiralToolsCatalog.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolsCatalog_lower(_ value: SpiralToolsCatalog) -> RustBuffer {
+    return FfiConverterTypeSpiralToolsCatalog.lower(value)
+}
+
+
+/**
+ * A gray row. `is_by_you`: all of it is the reader's own doing, so it opens
+ * no «New» and isn't counted.
+ */
+public struct SpiralToolsRow: Equatable, Hashable {
+    public var lines: [SpiralToolsRowLine]
+    public var isByYou: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(lines: [SpiralToolsRowLine], isByYou: Bool) {
+        self.lines = lines
+        self.isByYou = isByYou
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralToolsRow: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolsRow: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolsRow {
+        return
+            try SpiralToolsRow(
+                lines: FfiConverterSequenceTypeSpiralToolsRowLine.read(from: &buf), 
+                isByYou: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralToolsRow, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeSpiralToolsRowLine.write(value.lines, into: &buf)
+        FfiConverterBool.write(value.isByYou, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolsRow_lift(_ buf: RustBuffer) throws -> SpiralToolsRow {
+    return try FfiConverterTypeSpiralToolsRow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolsRow_lower(_ value: SpiralToolsRow) -> RustBuffer {
+    return FfiConverterTypeSpiralToolsRow.lower(value)
+}
+
+
+/**
+ * An agent of the banner's seed.
+ */
+public struct SpiralToolsSeedAgent: Equatable, Hashable {
+    public var agentUserId: String
+    public var ownerUserId: String
+    public var tools: [SpiralPublicTool]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(agentUserId: String, ownerUserId: String, tools: [SpiralPublicTool]) {
+        self.agentUserId = agentUserId
+        self.ownerUserId = ownerUserId
+        self.tools = tools
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralToolsSeedAgent: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolsSeedAgent: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolsSeedAgent {
+        return
+            try SpiralToolsSeedAgent(
+                agentUserId: FfiConverterString.read(from: &buf), 
+                ownerUserId: FfiConverterString.read(from: &buf), 
+                tools: FfiConverterSequenceTypeSpiralPublicTool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralToolsSeedAgent, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.agentUserId, into: &buf)
+        FfiConverterString.write(value.ownerUserId, into: &buf)
+        FfiConverterSequenceTypeSpiralPublicTool.write(value.tools, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolsSeedAgent_lift(_ buf: RustBuffer) throws -> SpiralToolsSeedAgent {
+    return try FfiConverterTypeSpiralToolsSeedAgent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolsSeedAgent_lower(_ value: SpiralToolsSeedAgent) -> RustBuffer {
+    return FfiConverterTypeSpiralToolsSeedAgent.lower(value)
+}
+
+
+/**
+ * What the app does with an answer.
+ */
+public struct SpiralVerdict: Equatable, Hashable {
+    /**
+     * Write the value that was read; otherwise something newer is held.
+     */
+    public var write: Bool
+    /**
+     * Write the answer's part into what waits.
+     */
+    public var writeNeedsAction: Bool
+    /**
+     * Drop the value held: the agent is gone.
+     */
+    public var gone: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Write the value that was read; otherwise something newer is held.
+         */write: Bool, 
+        /**
+         * Write the answer's part into what waits.
+         */writeNeedsAction: Bool, 
+        /**
+         * Drop the value held: the agent is gone.
+         */gone: Bool) {
+        self.write = write
+        self.writeNeedsAction = writeNeedsAction
+        self.gone = gone
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralVerdict: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralVerdict: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralVerdict {
+        return
+            try SpiralVerdict(
+                write: FfiConverterBool.read(from: &buf), 
+                writeNeedsAction: FfiConverterBool.read(from: &buf), 
+                gone: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralVerdict, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.write, into: &buf)
+        FfiConverterBool.write(value.writeNeedsAction, into: &buf)
+        FfiConverterBool.write(value.gone, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralVerdict_lift(_ buf: RustBuffer) throws -> SpiralVerdict {
+    return try FfiConverterTypeSpiralVerdict.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralVerdict_lower(_ value: SpiralVerdict) -> RustBuffer {
+    return FfiConverterTypeSpiralVerdict.lower(value)
+}
+
+
+/**
+ * When the host started on a post's write, for its send's bound: the host's
+ * `apply` of the write (`started_at`) and the time it calls the send
+ * (`now_s`), both seconds of the monotonic clock `SpiralPostTouches` is
+ * stamped with, which counts the time the phone sleeps:
+ * `SystemClock.elapsedRealtime()` on Android, `CLOCK_MONOTONIC` on iOS (the
+ * clock of `ContinuousClock`, in seconds since one fixed instant of it). The
+ * bound ends at `started_at` plus 29 s. A pair that isn't two times (finite,
+ * at or above zero) with `now_s` at or after `started_at` counts as starting
+ * now.
+ */
+public struct SpiralWriteStart: Equatable, Hashable {
+    public var startedAt: Double
+    public var nowS: Double
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(startedAt: Double, nowS: Double) {
+        self.startedAt = startedAt
+        self.nowS = nowS
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralWriteStart: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralWriteStart: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralWriteStart {
+        return
+            try SpiralWriteStart(
+                startedAt: FfiConverterDouble.read(from: &buf), 
+                nowS: FfiConverterDouble.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralWriteStart, into buf: inout [UInt8]) {
+        FfiConverterDouble.write(value.startedAt, into: &buf)
+        FfiConverterDouble.write(value.nowS, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralWriteStart_lift(_ buf: RustBuffer) throws -> SpiralWriteStart {
+    return try FfiConverterTypeSpiralWriteStart.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralWriteStart_lower(_ value: SpiralWriteStart) -> RustBuffer {
+    return FfiConverterTypeSpiralWriteStart.lower(value)
+}
+
+
+/**
+ * A write's summary as it goes out, and whom it pushes.
+ */
+public struct SpiralWriteSummary: Equatable, Hashable {
+    /**
+     * The summary to build the action with, compact JSON: equal to the one
+     * given as JSON, keys sorted, unless an untouched write narrowed it;
+     * none without one.
+     */
+    public var summaryJson: String?
+    /**
+     * Whom the action mentions: pass to `spiral_build_action`, and keep on
+     * the write's `SpiralPendingWrite`.
+     */
+    public var mentions: [String]
+    /**
+     * The event IDs of the moves the write answers that no write on the way
+     * answers yet: keep on the write's `SpiralPendingWrite`.
+     */
+    public var answers: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The summary to build the action with, compact JSON: equal to the one
+         * given as JSON, keys sorted, unless an untouched write narrowed it;
+         * none without one.
+         */summaryJson: String?, 
+        /**
+         * Whom the action mentions: pass to `spiral_build_action`, and keep on
+         * the write's `SpiralPendingWrite`.
+         */mentions: [String], 
+        /**
+         * The event IDs of the moves the write answers that no write on the way
+         * answers yet: keep on the write's `SpiralPendingWrite`.
+         */answers: [String]) {
+        self.summaryJson = summaryJson
+        self.mentions = mentions
+        self.answers = answers
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralWriteSummary: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralWriteSummary: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralWriteSummary {
+        return
+            try SpiralWriteSummary(
+                summaryJson: FfiConverterOptionString.read(from: &buf), 
+                mentions: FfiConverterSequenceString.read(from: &buf), 
+                answers: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralWriteSummary, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.summaryJson, into: &buf)
+        FfiConverterSequenceString.write(value.mentions, into: &buf)
+        FfiConverterSequenceString.write(value.answers, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralWriteSummary_lift(_ buf: RustBuffer) throws -> SpiralWriteSummary {
+    return try FfiConverterTypeSpiralWriteSummary.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralWriteSummary_lower(_ value: SpiralWriteSummary) -> RustBuffer {
+    return FfiConverterTypeSpiralWriteSummary.lower(value)
 }
 
 
@@ -41188,6 +49380,110 @@ public func FfiConverterTypeMatrixRtcCallIntent_lower(_ value: MatrixRtcCallInte
 
 
 /**
+ * Why [`MatrixRtcSession::join`] failed.
+ */
+public 
+enum MatrixRtcJoinError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * A ring could not read the room's members to name whom it is for (the
+     * list failed or didn't come within 10 s). Nothing was sent.
+     */
+    case MembersUnavailable
+    /**
+     * The join didn't start its ring (or, without one, publish its
+     * membership) within 20 s. It rang nobody, and a membership it may
+     * have published is withdrawn.
+     */
+    case TimedOut
+    /**
+     * Any other failure, with the same withdrawal. A ring request that
+     * failed or didn't answer within its 8 s is one of these: it may have
+     * rung.
+     */
+    case Client(source: ClientError
+    )
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension MatrixRtcJoinError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMatrixRtcJoinError: FfiConverterRustBuffer {
+    typealias SwiftType = MatrixRtcJoinError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MatrixRtcJoinError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .MembersUnavailable
+        case 2: return .TimedOut
+        case 3: return .Client(
+            source: try FfiConverterTypeClientError.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MatrixRtcJoinError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .MembersUnavailable:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .TimedOut:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .Client(source):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypeClientError.write(source, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMatrixRtcJoinError_lift(_ buf: RustBuffer) throws -> MatrixRtcJoinError {
+    return try FfiConverterTypeMatrixRtcJoinError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMatrixRtcJoinError_lower(_ value: MatrixRtcJoinError) -> RustBuffer {
+    return FfiConverterTypeMatrixRtcJoinError.lower(value)
+}
+
+
+/**
  * Why a session ended.
  */
 
@@ -45127,8 +53423,13 @@ public func FfiConverterTypeQueueWedgeError_lower(_ value: QueueWedgeError) -> R
  * here as an opaque `ClientError::Generic` whose only trace of the reason
  * was a `Debug` string. The three encryption refusals are now the same
  * classification the send queue makes (`QueueWedgeError::from(&Error)`),
- * so a client can resolve them the same way: ignore the unsigned devices,
- * or withdraw verification of a changed identity, then send again.
+ * so a client can resolve them the same way. Outside the send queue there is
+ * no send handle to resend, so the resolve ends in the SDK calls Element's
+ * own resends end in, without the resend: [`Room::ignore_device_trust`]
+ * (`Device::set_local_trust(LocalTrust::Ignored)` for each device named; per
+ * device, for every room) and [`Room::withdraw_verification`]
+ * (`UserIdentity::withdraw_verification`; per user, for every room). Then
+ * the caller sends again itself.
  */
 public 
 enum RawSendError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
@@ -45137,19 +53438,98 @@ enum RawSendError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
     
     /**
      * A verified user — the sender included — has devices not signed by
-     * their identity. User ID → device IDs.
+     * their identity. User ID → device IDs. Resolved by
+     * [`Room::ignore_device_trust`] with this map («Send anyway»).
      */
     case InsecureDevices(userDeviceMap: [String: [String]]
     )
     /**
-     * A user this device had verified has a new identity.
+     * A user this device had verified has a new identity. Resolved by
+     * [`Room::withdraw_verification`] with these users, or by verifying them
+     * again.
      */
     case IdentityViolations(users: [String]
     )
     /**
-     * This device is not cross-signed, or cross-signing is not set up.
+     * This device is not cross-signed, or cross-signing is not set up. Only
+     * the person's own verification resolves it: there is no send anyway.
      */
     case CrossVerificationRequired
+    /**
+     * A write's send (`spiral-write-`) may have been sent: a try's request
+     * may have reached the server (a try cut by its timeout or by the bound,
+     * [`WRITE_SEND_BOUND`], 29 s from the host's start; a connection that
+     * broke after it opened; a 5xx), whatever the later tries met (see
+     * `write_failure`), or an earlier call said so (`may_have_sent`). When
+     * every try of every call failed to connect (DNS, a refused or
+     * unreachable host: offline), the send is `Generic`, «not sent». The
+     * event may land later. Not «not sent»: answering the post `unavailable`
+     * would make its retry a second move.
+     *
+     * # The host's contract for a post's write (both apps)
+     *
+     * A write the person made is sent under its own transaction ID
+     * (`SpiralPreparedWrite::transaction_id`) and kept on the way
+     * (`SpiralPendingWrite`, among the pending writes every `prepare_write`,
+     * `echo_state` and settle call takes, its `seq` held) until its event is
+     * known or the app lets it go. Letting a write go means: out of the
+     * pending writes, its echo gone at the next fold, its `seq` free again,
+     * nothing kept of it.
+     *
+     * 1. **Sent.** The send answers the event: answer the post as sent; the
+     * write is known by its event ID (`settle_own_write` when it is back).
+     * 2. **Not sent** (`Generic`): answer the post `unavailable` and let the
+     * write go.
+     * 3. **Refused by encryption** (`InsecureDevices`, `IdentityViolations`,
+     * `CrossVerificationRequired`), on a first send: answer the post
+     * `rejected` at once and let the write go. It is never sent again: the
+     * person taps again once the room is resolved. No question, no sheet,
+     * no «move didn't count» line. Show the room's line instead, on every
+     * refused move, one at a time per room: a new one replaces the one
+     * shown. Nothing is compared (users, devices) and nothing said is
+     * remembered. It names the room, never the move, and its one action,
+     * «Review», opens Element's own resolve screen, the path a draft's
+     * refused send already takes. There «Send anyway» for unsigned devices
+     * ends in [`Room::ignore_device_trust`], and for a changed identity the
+     * person withdraws the verification ([`Room::withdraw_verification`])
+     * or verifies again; for `CrossVerificationRequired` the person
+     * verifies this session, with no send anyway. Either way the person's
+     * next moves in the room go through until a new change appears. The
+     * refusal says who (users and devices); its words are the app's.
+     * 4. **May have been sent** (`MaybeSent`): answer the post as for a write
+     * sent, keep the write on the way, and mark it maybe sent.
+     * 5. **Send it again** later (on reconnect, within the post's session)
+     * under the same transaction ID with `may_have_sent = true`: the server
+     * returns the one event if it took it and makes it once otherwise. Such
+     * a send answers the event (1), `MaybeSent` again (4), or an encryption
+     * refusal, never «not sent».
+     * 6. **A write marked maybe sent that encryption refuses** stops being
+     * sent: let it go, with nothing said (the post was answered as sent;
+     * the room's line, step 3, is shown as for any refusal). The room
+     * decides: if its event landed, it counts when it arrives, as any
+     * action the room holds; if not, the move the post showed is gone when
+     * the fold reads the room, silently. This is the one known silent case.
+     * The same holds when one call's try lost its answer and a later try of
+     * that call was refused: the post was answered `rejected`, and an event
+     * of it that landed appears when it arrives.
+     * 7. **Its event returns.** After every absorb (the live feed, any read),
+     * ask `SpiralAppPostState::settle_returned_write` for each write on the
+     * way whose event ID the app doesn't know, and do as the outcome says
+     * (`Landed` counts, nothing told; a lost one is sent again once or
+     * refused with the line, as `settle_own_write` answers). A copy under
+     * the same transaction ID after the first is `Duplicate`: redacted, no
+     * move. A write the app let go is never asked about.
+     *
+     * A refusal no longer depends on whether the reader touched the post:
+     * in the swap, the apps' `recentTouch` (Android `SpiralPostActivation`,
+     * iOS `SpiralAppSession`) becomes `SpiralPostTouches::is_recent(now)`.
+     *
+     * The promise lasts as long as the process: the writes on the way are
+     * in memory, and a send cut during its preparation never lands if the
+     * app dies. Reopened, the post reads its state from the room, which
+     * shows what was sent.
+     */
+    case MaybeSent
     /**
      * Anything else: the request, the network, the content.
      */
@@ -45191,7 +53571,8 @@ public struct FfiConverterTypeRawSendError: FfiConverterRustBuffer {
             users: try FfiConverterSequenceString.read(from: &buf)
             )
         case 3: return .CrossVerificationRequired
-        case 4: return .Generic(
+        case 4: return .MaybeSent
+        case 5: return .Generic(
             msg: try FfiConverterString.read(from: &buf), 
             details: try FfiConverterOptionString.read(from: &buf)
             )
@@ -45221,8 +53602,12 @@ public struct FfiConverterTypeRawSendError: FfiConverterRustBuffer {
             writeInt(&buf, Int32(3))
         
         
-        case let .Generic(msg,details):
+        case .MaybeSent:
             writeInt(&buf, Int32(4))
+        
+        
+        case let .Generic(msg,details):
+            writeInt(&buf, Int32(5))
             FfiConverterString.write(msg, into: &buf)
             FfiConverterOptionString.write(details, into: &buf)
             
@@ -49239,6 +57624,2479 @@ public func FfiConverterTypeSpaceListUpdate_lower(_ value: SpaceListUpdate) -> R
 
 
 /**
+ * What the Agents tab asks the app to do. Its tickets are its own; a read's
+ * and a wait's are kept apart too.
+ */
+
+public enum SpiralAgentsEffect: Equatable, Hashable {
+    
+    /**
+     * Read the resource, then `finish`.
+     */
+    case read(
+        /**
+         * What.
+         */resource: SpiralAgentsResource, 
+        /**
+         * A read's ticket.
+         */ticket: UInt64, 
+        /**
+         * Rows to ask for, where that is asked.
+         */limit: UInt32?
+    )
+    /**
+     * Wait, then `retry_due`.
+     */
+    case retry(
+        /**
+         * What waits.
+         */resource: SpiralAgentsResource, 
+        /**
+         * A wait's ticket.
+         */ticket: UInt64, 
+        /**
+         * How long.
+         */afterMs: UInt64
+    )
+    /**
+     * The wait is over before its time.
+     */
+    case cancelRetry(
+        /**
+         * What waited.
+         */resource: SpiralAgentsResource, 
+        /**
+         * The wait's ticket.
+         */ticket: UInt64
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentsEffect: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentsEffect: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentsEffect
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentsEffect {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .read(resource: try FfiConverterTypeSpiralAgentsResource.read(from: &buf), ticket: try FfiConverterUInt64.read(from: &buf), limit: try FfiConverterOptionUInt32.read(from: &buf)
+        )
+        
+        case 2: return .retry(resource: try FfiConverterTypeSpiralAgentsResource.read(from: &buf), ticket: try FfiConverterUInt64.read(from: &buf), afterMs: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 3: return .cancelRetry(resource: try FfiConverterTypeSpiralAgentsResource.read(from: &buf), ticket: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentsEffect, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .read(resource,ticket,limit):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeSpiralAgentsResource.write(resource, into: &buf)
+            FfiConverterUInt64.write(ticket, into: &buf)
+            FfiConverterOptionUInt32.write(limit, into: &buf)
+            
+        
+        case let .retry(resource,ticket,afterMs):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeSpiralAgentsResource.write(resource, into: &buf)
+            FfiConverterUInt64.write(ticket, into: &buf)
+            FfiConverterUInt64.write(afterMs, into: &buf)
+            
+        
+        case let .cancelRetry(resource,ticket):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypeSpiralAgentsResource.write(resource, into: &buf)
+            FfiConverterUInt64.write(ticket, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentsEffect_lift(_ buf: RustBuffer) throws -> SpiralAgentsEffect {
+    return try FfiConverterTypeSpiralAgentsEffect.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentsEffect_lower(_ value: SpiralAgentsEffect) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentsEffect.lower(value)
+}
+
+
+
+/**
+ * How a read ended.
+ */
+
+public enum SpiralAgentsOutcome: Equatable, Hashable {
+    
+    /**
+     * It was read.
+     */
+    case read(
+        /**
+         * The rows of a page that grows; 0 for anything else.
+         */rows: UInt32
+    )
+    /**
+     * Part of it was read: to be shown and read again.
+     */
+    case partlyRead
+    /**
+     * It is not there.
+     */
+    case notFound
+    /**
+     * No answer.
+     */
+    case failed(
+        /**
+         * The app's own name of the failure. Two names mean something to the
+         * core: `forbidden` (a `403`) and `not_found` (a `404`) are final, so
+         * no wait of the core's follows; a Retry or the next show reads again.
+         */code: String
+    )
+    /**
+     * No answer, after the app's own requests tried it again (the tools
+     * catalog's `503`): no wait of the core's follows.
+     */
+    case failedAfterRetries(
+        /**
+         * The app's own name of the failure.
+         */code: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentsOutcome: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentsOutcome: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentsOutcome
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentsOutcome {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .read(rows: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 2: return .partlyRead
+        
+        case 3: return .notFound
+        
+        case 4: return .failed(code: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .failedAfterRetries(code: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentsOutcome, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .read(rows):
+            writeInt(&buf, Int32(1))
+            FfiConverterUInt32.write(rows, into: &buf)
+            
+        
+        case .partlyRead:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .notFound:
+            writeInt(&buf, Int32(3))
+        
+        
+        case let .failed(code):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(code, into: &buf)
+            
+        
+        case let .failedAfterRetries(code):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(code, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentsOutcome_lift(_ buf: RustBuffer) throws -> SpiralAgentsOutcome {
+    return try FfiConverterTypeSpiralAgentsOutcome.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentsOutcome_lower(_ value: SpiralAgentsOutcome) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentsOutcome.lower(value)
+}
+
+
+
+/**
+ * What the Agents tab reads. Ids of agents are lower-case.
+ */
+
+public enum SpiralAgentsResource: Equatable, Hashable {
+    
+    /**
+     * The spaces and their agent cards.
+     */
+    case spaces
+    /**
+     * One agent's read model, rooms and pending verifications.
+     */
+    case agent(
+        /**
+         * The agent.
+         */agent: String
+    )
+    /**
+     * One agent's activity.
+     */
+    case activity(
+        /**
+         * The agent.
+         */agent: String, 
+        /**
+         * The app's name of the filter.
+         */filter: String
+    )
+    /**
+     * One agent's usage.
+     */
+    case usage(
+        /**
+         * The agent.
+         */agent: String
+    )
+    /**
+     * Whom one agent's owner blocked.
+     */
+    case blocks(
+        /**
+         * The agent.
+         */agent: String
+    )
+    /**
+     * One agent's outreach.
+     */
+    case outreach(
+        /**
+         * The agent.
+         */agent: String, 
+        /**
+         * The status asked for; `None` for all.
+         */status: String?
+    )
+    /**
+     * What waits for the owner.
+     */
+    case needsAction
+    /**
+     * Every agent's activity.
+     */
+    case hubActivity
+    /**
+     * A profile, by MXID.
+     */
+    case publicProfile(
+        /**
+         * The MXID.
+         */user: String
+    )
+    /**
+     * A room's tools.
+     */
+    case roomTools(
+        /**
+         * The room.
+         */room: String
+    )
+    /**
+     * What an agent can do in a room.
+     */
+    case toolsCatalog(
+        /**
+         * The agent.
+         */agent: String, 
+        /**
+         * The room.
+         */room: String
+    )
+    /**
+     * The person's AI consent.
+     */
+    case aiConsent
+    /**
+     * What an agent's edit form may hold.
+     */
+    case editSchema(
+        /**
+         * The agent.
+         */agent: String
+    )
+    /**
+     * One approval, as its open card shows it.
+     */
+    case approval(
+        /**
+         * The approval's lower-case id.
+         */approval: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentsResource: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentsResource: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentsResource
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentsResource {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .spaces
+        
+        case 2: return .agent(agent: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .activity(agent: try FfiConverterString.read(from: &buf), filter: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .usage(agent: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .blocks(agent: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 6: return .outreach(agent: try FfiConverterString.read(from: &buf), status: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 7: return .needsAction
+        
+        case 8: return .hubActivity
+        
+        case 9: return .publicProfile(user: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 10: return .roomTools(room: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 11: return .toolsCatalog(agent: try FfiConverterString.read(from: &buf), room: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 12: return .aiConsent
+        
+        case 13: return .editSchema(agent: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 14: return .approval(approval: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentsResource, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .spaces:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .agent(agent):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(agent, into: &buf)
+            
+        
+        case let .activity(agent,filter):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(agent, into: &buf)
+            FfiConverterString.write(filter, into: &buf)
+            
+        
+        case let .usage(agent):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(agent, into: &buf)
+            
+        
+        case let .blocks(agent):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(agent, into: &buf)
+            
+        
+        case let .outreach(agent,status):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(agent, into: &buf)
+            FfiConverterOptionString.write(status, into: &buf)
+            
+        
+        case .needsAction:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .hubActivity:
+            writeInt(&buf, Int32(8))
+        
+        
+        case let .publicProfile(user):
+            writeInt(&buf, Int32(9))
+            FfiConverterString.write(user, into: &buf)
+            
+        
+        case let .roomTools(room):
+            writeInt(&buf, Int32(10))
+            FfiConverterString.write(room, into: &buf)
+            
+        
+        case let .toolsCatalog(agent,room):
+            writeInt(&buf, Int32(11))
+            FfiConverterString.write(agent, into: &buf)
+            FfiConverterString.write(room, into: &buf)
+            
+        
+        case .aiConsent:
+            writeInt(&buf, Int32(12))
+        
+        
+        case let .editSchema(agent):
+            writeInt(&buf, Int32(13))
+            FfiConverterString.write(agent, into: &buf)
+            
+        
+        case let .approval(approval):
+            writeInt(&buf, Int32(14))
+            FfiConverterString.write(approval, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentsResource_lift(_ buf: RustBuffer) throws -> SpiralAgentsResource {
+    return try FfiConverterTypeSpiralAgentsResource.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentsResource_lower(_ value: SpiralAgentsResource) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentsResource.lower(value)
+}
+
+
+
+/**
+ * What a screen follows of the Agents tab.
+ */
+
+public enum SpiralAgentsView: Equatable, Hashable {
+    
+    /**
+     * Where a resource stands.
+     */
+    case resource(
+        /**
+         * Which.
+         */resource: SpiralAgentsResource
+    )
+    /**
+     * The line at the top.
+     */
+    case status
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentsView: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentsView: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentsView
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentsView {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .resource(resource: try FfiConverterTypeSpiralAgentsResource.read(from: &buf)
+        )
+        
+        case 2: return .status
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentsView, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .resource(resource):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeSpiralAgentsResource.write(resource, into: &buf)
+            
+        
+        case .status:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentsView_lift(_ buf: RustBuffer) throws -> SpiralAgentsView {
+    return try FfiConverterTypeSpiralAgentsView.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentsView_lower(_ value: SpiralAgentsView) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentsView.lower(value)
+}
+
+
+
+/**
+ * What a [`SpiralAgentsView`] shows now.
+ */
+
+public enum SpiralAgentsViewValue: Equatable, Hashable {
+    
+    /**
+     * A resource.
+     */
+    case resource(
+        /**
+         * Loading, loaded or failed.
+         */state: SpiralReadState, 
+        /**
+         * A read is on its way.
+         */isReading: Bool, 
+        /**
+         * Why the last read failed, also beside a value.
+         */failure: String?
+    )
+    /**
+     * The line.
+     */
+    case status(
+        /**
+         * `None`: no line.
+         */status: SpiralSyncStatus?
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentsViewValue: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentsViewValue: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentsViewValue
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentsViewValue {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .resource(state: try FfiConverterTypeSpiralReadState.read(from: &buf), isReading: try FfiConverterBool.read(from: &buf), failure: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 2: return .status(status: try FfiConverterOptionTypeSpiralSyncStatus.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentsViewValue, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .resource(state,isReading,failure):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeSpiralReadState.write(state, into: &buf)
+            FfiConverterBool.write(isReading, into: &buf)
+            FfiConverterOptionString.write(failure, into: &buf)
+            
+        
+        case let .status(status):
+            writeInt(&buf, Int32(2))
+            FfiConverterOptionTypeSpiralSyncStatus.write(status, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentsViewValue_lift(_ buf: RustBuffer) throws -> SpiralAgentsViewValue {
+    return try FfiConverterTypeSpiralAgentsViewValue.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentsViewValue_lower(_ value: SpiralAgentsViewValue) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentsViewValue.lower(value)
+}
+
+
+
+/**
+ * Why a post's artifact wasn't read.
+ */
+public 
+enum SpiralArtifactFetchError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * Past `spiral_post_artifact_max_bytes()`: the read stopped there, and
+     * nothing was decrypted. Final: no reader opens it.
+     */
+    case TooLarge(
+        /**
+         * The bytes seen when the read stopped (or the length the server
+         * declared): past the bound, and no more than a lower bound.
+         */atLeast: UInt64
+    )
+    /**
+     * The server has no such media (`404 M_NOT_FOUND`).
+     */
+    case NotFound
+    /**
+     * The bytes didn't decrypt with the key the post gives, or weren't the
+     * ones its hash names.
+     */
+    case Undecryptable(msg: String
+    )
+    /**
+     * Anything else: the network, the server, the session, a media not yet
+     * sent. Worth another try later.
+     */
+    case Unavailable(msg: String
+    )
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension SpiralArtifactFetchError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralArtifactFetchError: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralArtifactFetchError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralArtifactFetchError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .TooLarge(
+            atLeast: try FfiConverterUInt64.read(from: &buf)
+            )
+        case 2: return .NotFound
+        case 3: return .Undecryptable(
+            msg: try FfiConverterString.read(from: &buf)
+            )
+        case 4: return .Unavailable(
+            msg: try FfiConverterString.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralArtifactFetchError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case let .TooLarge(atLeast):
+            writeInt(&buf, Int32(1))
+            FfiConverterUInt64.write(atLeast, into: &buf)
+            
+        
+        case .NotFound:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .Undecryptable(msg):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(msg, into: &buf)
+            
+        
+        case let .Unavailable(msg):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(msg, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralArtifactFetchError_lift(_ buf: RustBuffer) throws -> SpiralArtifactFetchError {
+    return try FfiConverterTypeSpiralArtifactFetchError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralArtifactFetchError_lower(_ value: SpiralArtifactFetchError) -> RustBuffer {
+    return FfiConverterTypeSpiralArtifactFetchError.lower(value)
+}
+
+
+/**
+ * Why packed bytes are not an artifact to mount. Every refusal is final:
+ * the same bytes are refused the same way on every phone, every time.
+ */
+public 
+enum SpiralArtifactRefusal: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * Past 2 MiB (`spiral_post_artifact_max_bytes`); nothing else was
+     * looked at.
+     */
+    case TooLarge(byteCount: UInt64
+    )
+    /**
+     * Not the bytes the post names; nothing was read.
+     */
+    case DigestMismatch
+    /**
+     * The digest matched, and the bytes are not a container.
+     */
+    case NotAContainer(reason: SpiralContainerFault
+    )
+    /**
+     * The digest matched, and the manifest is not UTF-8, not JSON as the
+     * posts read it, not an object, or names no entry that is one plain
+     * file name.
+     */
+    case ManifestUnreadable
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension SpiralArtifactRefusal: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralArtifactRefusal: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralArtifactRefusal
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralArtifactRefusal {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .TooLarge(
+            byteCount: try FfiConverterUInt64.read(from: &buf)
+            )
+        case 2: return .DigestMismatch
+        case 3: return .NotAContainer(
+            reason: try FfiConverterTypeSpiralContainerFault.read(from: &buf)
+            )
+        case 4: return .ManifestUnreadable
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralArtifactRefusal, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case let .TooLarge(byteCount):
+            writeInt(&buf, Int32(1))
+            FfiConverterUInt64.write(byteCount, into: &buf)
+            
+        
+        case .DigestMismatch:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .NotAContainer(reason):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypeSpiralContainerFault.write(reason, into: &buf)
+            
+        
+        case .ManifestUnreadable:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralArtifactRefusal_lift(_ buf: RustBuffer) throws -> SpiralArtifactRefusal {
+    return try FfiConverterTypeSpiralArtifactRefusal.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralArtifactRefusal_lower(_ value: SpiralArtifactRefusal) -> RustBuffer {
+    return FfiConverterTypeSpiralArtifactRefusal.lower(value)
+}
+
+
+/**
+ * Whom a tool applies to. `Unknown` is a scope this build can't read in
+ * full: never anyone, and its tool isn't edited (A1).
+ */
+
+public enum SpiralAudienceScope: Equatable, Hashable {
+    
+    case anyone
+    case ownerOnly
+    case nonSelfNonOwner
+    case specificSenders(members: [String]
+    )
+    case everyoneExcept(members: [String]
+    )
+    case unknown(tag: String, members: [String]
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAudienceScope: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAudienceScope: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAudienceScope
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAudienceScope {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .anyone
+        
+        case 2: return .ownerOnly
+        
+        case 3: return .nonSelfNonOwner
+        
+        case 4: return .specificSenders(members: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        case 5: return .everyoneExcept(members: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        case 6: return .unknown(tag: try FfiConverterString.read(from: &buf), members: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAudienceScope, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .anyone:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .ownerOnly:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .nonSelfNonOwner:
+            writeInt(&buf, Int32(3))
+        
+        
+        case let .specificSenders(members):
+            writeInt(&buf, Int32(4))
+            FfiConverterSequenceString.write(members, into: &buf)
+            
+        
+        case let .everyoneExcept(members):
+            writeInt(&buf, Int32(5))
+            FfiConverterSequenceString.write(members, into: &buf)
+            
+        
+        case let .unknown(tag,members):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(tag, into: &buf)
+            FfiConverterSequenceString.write(members, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAudienceScope_lift(_ buf: RustBuffer) throws -> SpiralAudienceScope {
+    return try FfiConverterTypeSpiralAudienceScope.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAudienceScope_lower(_ value: SpiralAudienceScope) -> RustBuffer {
+    return FfiConverterTypeSpiralAudienceScope.lower(value)
+}
+
+
+
+/**
+ * What the bell counts.
+ */
+
+public enum SpiralBadge: Equatable, Hashable {
+    
+    /**
+     * Unread activity.
+     */
+    case activity
+    /**
+     * Unread notices.
+     */
+    case notices
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralBadge: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralBadge: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralBadge
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralBadge {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .activity
+        
+        case 2: return .notices
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralBadge, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .activity:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .notices:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralBadge_lift(_ buf: RustBuffer) throws -> SpiralBadge {
+    return try FfiConverterTypeSpiralBadge.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralBadge_lower(_ value: SpiralBadge) -> RustBuffer {
+    return FfiConverterTypeSpiralBadge.lower(value)
+}
+
+
+
+/**
+ * Why a request failed, as the shell reads it.
+ */
+
+public enum SpiralBridgeCode: Equatable, Hashable {
+    
+    /**
+     * A write lost a race: read again and retry.
+     */
+    case conflict
+    /**
+     * The post or its mount is gone.
+     */
+    case gone
+    /**
+     * Well formed and refused.
+     */
+    case rejected
+    /**
+     * Not now: offline, torn down, not read yet.
+     */
+    case unavailable
+    /**
+     * The post holds as many actions as a reader keeps.
+     */
+    case full
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralBridgeCode: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralBridgeCode: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralBridgeCode
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralBridgeCode {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .conflict
+        
+        case 2: return .gone
+        
+        case 3: return .rejected
+        
+        case 4: return .unavailable
+        
+        case 5: return .full
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralBridgeCode, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .conflict:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .gone:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .rejected:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .unavailable:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .full:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralBridgeCode_lift(_ buf: RustBuffer) throws -> SpiralBridgeCode {
+    return try FfiConverterTypeSpiralBridgeCode.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralBridgeCode_lower(_ value: SpiralBridgeCode) -> RustBuffer {
+    return FfiConverterTypeSpiralBridgeCode.lower(value)
+}
+
+
+
+/**
+ * How a haptic feels; an unknown name was read as `Light`.
+ */
+
+public enum SpiralBridgeHapticStrength: Equatable, Hashable {
+    
+    case light
+    case medium
+    case heavy
+    case success
+    case warning
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralBridgeHapticStrength: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralBridgeHapticStrength: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralBridgeHapticStrength
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralBridgeHapticStrength {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .light
+        
+        case 2: return .medium
+        
+        case 3: return .heavy
+        
+        case 4: return .success
+        
+        case 5: return .warning
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralBridgeHapticStrength, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .light:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .medium:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .heavy:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .success:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .warning:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralBridgeHapticStrength_lift(_ buf: RustBuffer) throws -> SpiralBridgeHapticStrength {
+    return try FfiConverterTypeSpiralBridgeHapticStrength.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralBridgeHapticStrength_lower(_ value: SpiralBridgeHapticStrength) -> RustBuffer {
+    return FfiConverterTypeSpiralBridgeHapticStrength.lower(value)
+}
+
+
+
+/**
+ * What a post's request asks the host to do.
+ */
+
+public enum SpiralBridgeRequest: Equatable, Hashable {
+    
+    /**
+     * `app.context.read`.
+     */
+    case appContext
+    /**
+     * `members.basic.read`.
+     */
+    case members
+    /**
+     * `state.shared.read`.
+     */
+    case sharedRead
+    /**
+     * `state.shared.write`: `op_json` for `prepare_write`, written compact
+     * with sorted keys, and the `summary` object written the same way, if
+     * there is one.
+     */
+    case sharedWrite(opJson: String, summaryJson: String?
+    )
+    /**
+     * `state.private.read`.
+     */
+    case privateRead
+    /**
+     * `state.private.write`: the state to keep, as measured; what is read
+     * back.
+     */
+    case privateWrite(stateJson: String
+    )
+    /**
+     * `time.read`: answer with `spiral_post_time`.
+     */
+    case time
+    /**
+     * `ui.haptic`, within the host's own bucket.
+     */
+    case haptic(strength: SpiralBridgeHapticStrength
+    )
+    /**
+     * `ui.expand`, if a touch backs it.
+     */
+    case expand
+    /**
+     * Refused: send `reply_json` back as it is.
+     */
+    case refused(replyJson: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralBridgeRequest: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralBridgeRequest: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralBridgeRequest
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralBridgeRequest {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .appContext
+        
+        case 2: return .members
+        
+        case 3: return .sharedRead
+        
+        case 4: return .sharedWrite(opJson: try FfiConverterString.read(from: &buf), summaryJson: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 5: return .privateRead
+        
+        case 6: return .privateWrite(stateJson: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 7: return .time
+        
+        case 8: return .haptic(strength: try FfiConverterTypeSpiralBridgeHapticStrength.read(from: &buf)
+        )
+        
+        case 9: return .expand
+        
+        case 10: return .refused(replyJson: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralBridgeRequest, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .appContext:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .members:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .sharedRead:
+            writeInt(&buf, Int32(3))
+        
+        
+        case let .sharedWrite(opJson,summaryJson):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(opJson, into: &buf)
+            FfiConverterOptionString.write(summaryJson, into: &buf)
+            
+        
+        case .privateRead:
+            writeInt(&buf, Int32(5))
+        
+        
+        case let .privateWrite(stateJson):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(stateJson, into: &buf)
+            
+        
+        case .time:
+            writeInt(&buf, Int32(7))
+        
+        
+        case let .haptic(strength):
+            writeInt(&buf, Int32(8))
+            FfiConverterTypeSpiralBridgeHapticStrength.write(strength, into: &buf)
+            
+        
+        case .expand:
+            writeInt(&buf, Int32(9))
+        
+        
+        case let .refused(replyJson):
+            writeInt(&buf, Int32(10))
+            FfiConverterString.write(replyJson, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralBridgeRequest_lift(_ buf: RustBuffer) throws -> SpiralBridgeRequest {
+    return try FfiConverterTypeSpiralBridgeRequest.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralBridgeRequest_lower(_ value: SpiralBridgeRequest) -> RustBuffer {
+    return FfiConverterTypeSpiralBridgeRequest.lower(value)
+}
+
+
+
+/**
+ * How an arm of the call translation went.
+ */
+
+public enum SpiralCallTranslationArm: Equatable, Hashable {
+    
+    case armed
+    case aiNotAllowed
+    case failed(error: SpiralToolWriteError
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCallTranslationArm: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallTranslationArm: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCallTranslationArm
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallTranslationArm {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .armed
+        
+        case 2: return .aiNotAllowed
+        
+        case 3: return .failed(error: try FfiConverterTypeSpiralToolWriteError.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCallTranslationArm, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .armed:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .aiNotAllowed:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .failed(error):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypeSpiralToolWriteError.write(error, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTranslationArm_lift(_ buf: RustBuffer) throws -> SpiralCallTranslationArm {
+    return try FfiConverterTypeSpiralCallTranslationArm.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTranslationArm_lower(_ value: SpiralCallTranslationArm) -> RustBuffer {
+    return FfiConverterTypeSpiralCallTranslationArm.lower(value)
+}
+
+
+
+/**
+ * What the app does next in a [`SpiralCallTranslationWrite`].
+ */
+
+public enum SpiralCallTranslationStep: Equatable, Hashable {
+    
+    /**
+     * Read the room's tools, then `room_read`: first, again after a
+     * duplicate arm, and again before storing translation off.
+     */
+    case readRoom
+    /**
+     * Arm, then `armed`. On `409 ai-consent-required` ask for the person's
+     * AI consent the app's way, at most once per store, arm again if they
+     * allow, and answer with how that went: `AiNotAllowed` if they don't.
+     */
+    case arm(agentId: String, language: String, replacesToolId: String?
+    )
+    /**
+     * Turn it off, then `disabled`. Off means off: a store without a server
+     * tool turns off every own agent's live translation in the room, one
+     * `Disable` each; a store that turns it on first turns off every own one
+     * with a blank language.
+     */
+    case disable(agentId: String, toolId: String
+    )
+    /**
+     * Keep `listen_language` on the device, or clear it: stored.
+     */
+    case store(listenLanguage: String?
+    )
+    /**
+     * The person didn't allow AI: nothing on the device, nothing said.
+     */
+    case aiNotAllowed
+    /**
+     * Failed: nothing on the device.
+     */
+    case failed
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCallTranslationStep: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallTranslationStep: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCallTranslationStep
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallTranslationStep {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .readRoom
+        
+        case 2: return .arm(agentId: try FfiConverterString.read(from: &buf), language: try FfiConverterString.read(from: &buf), replacesToolId: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 3: return .disable(agentId: try FfiConverterString.read(from: &buf), toolId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .store(listenLanguage: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 5: return .aiNotAllowed
+        
+        case 6: return .failed
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCallTranslationStep, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .readRoom:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .arm(agentId,language,replacesToolId):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(agentId, into: &buf)
+            FfiConverterString.write(language, into: &buf)
+            FfiConverterOptionString.write(replacesToolId, into: &buf)
+            
+        
+        case let .disable(agentId,toolId):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(agentId, into: &buf)
+            FfiConverterString.write(toolId, into: &buf)
+            
+        
+        case let .store(listenLanguage):
+            writeInt(&buf, Int32(4))
+            FfiConverterOptionString.write(listenLanguage, into: &buf)
+            
+        
+        case .aiNotAllowed:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .failed:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTranslationStep_lift(_ buf: RustBuffer) throws -> SpiralCallTranslationStep {
+    return try FfiConverterTypeSpiralCallTranslationStep.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTranslationStep_lower(_ value: SpiralCallTranslationStep) -> RustBuffer {
+    return FfiConverterTypeSpiralCallTranslationStep.lower(value)
+}
+
+
+
+/**
+ * One fact on a post's page, from the closed set the shell's
+ * `catalog-facts.mjs` keeps.
+ */
+
+public enum SpiralCatalogFact: Equatable, Hashable {
+    
+    /**
+     * Each plays alone; the chat keeps the table.
+     */
+    case playersSolo
+    /**
+     * Two take the seats, anyone in the chat can watch.
+     */
+    case playersTwo
+    /**
+     * The whole chat takes part.
+     */
+    case playersGroup
+    /**
+     * A move or an answer stays hidden until everyone has chosen.
+     */
+    case sealed
+    /**
+     * The same, on a template for two: until both have chosen.
+     */
+    case sealedTwo
+    /**
+     * Something only one person sees.
+     */
+    case secret
+    /**
+     * Players take turns.
+     */
+    case turns
+    /**
+     * It changes on every phone at once.
+     */
+    case live
+    /**
+     * One result, the same on every phone.
+     */
+    case sameForAll
+    /**
+     * A score that stays in the chat.
+     */
+    case score
+    /**
+     * The chat's people are the content.
+     */
+    case names
+    /**
+     * The agent fills it in first.
+     */
+    case agentFills
+    /**
+     * Everyone sees who chose what.
+     */
+    case shown
+    /**
+     * Everyone adds their own to one shared thing.
+     */
+    case together
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCatalogFact: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCatalogFact: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCatalogFact
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCatalogFact {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .playersSolo
+        
+        case 2: return .playersTwo
+        
+        case 3: return .playersGroup
+        
+        case 4: return .sealed
+        
+        case 5: return .sealedTwo
+        
+        case 6: return .secret
+        
+        case 7: return .turns
+        
+        case 8: return .live
+        
+        case 9: return .sameForAll
+        
+        case 10: return .score
+        
+        case 11: return .names
+        
+        case 12: return .agentFills
+        
+        case 13: return .shown
+        
+        case 14: return .together
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCatalogFact, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .playersSolo:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .playersTwo:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .playersGroup:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .sealed:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .sealedTwo:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .secret:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .turns:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .live:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .sameForAll:
+            writeInt(&buf, Int32(9))
+        
+        
+        case .score:
+            writeInt(&buf, Int32(10))
+        
+        
+        case .names:
+            writeInt(&buf, Int32(11))
+        
+        
+        case .agentFills:
+            writeInt(&buf, Int32(12))
+        
+        
+        case .shown:
+            writeInt(&buf, Int32(13))
+        
+        
+        case .together:
+            writeInt(&buf, Int32(14))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCatalogFact_lift(_ buf: RustBuffer) throws -> SpiralCatalogFact {
+    return try FfiConverterTypeSpiralCatalogFact.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCatalogFact_lower(_ value: SpiralCatalogFact) -> RustBuffer {
+    return FfiConverterTypeSpiralCatalogFact.lower(value)
+}
+
+
+
+/**
+ * Why `index.json` gives no catalogue.
+ */
+public 
+enum SpiralCatalogRefusal: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * Its format is newer than this build reads: ask for an update.
+     */
+    case NewerFormat
+    /**
+     * It is not a catalogue this build reads: a failed load.
+     */
+    case Unreadable
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension SpiralCatalogRefusal: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCatalogRefusal: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCatalogRefusal
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCatalogRefusal {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .NewerFormat
+        case 2: return .Unreadable
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCatalogRefusal, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .NewerFormat:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .Unreadable:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCatalogRefusal_lift(_ buf: RustBuffer) throws -> SpiralCatalogRefusal {
+    return try FfiConverterTypeSpiralCatalogRefusal.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCatalogRefusal_lower(_ value: SpiralCatalogRefusal) -> RustBuffer {
+    return FfiConverterTypeSpiralCatalogRefusal.lower(value)
+}
+
+
+/**
+ * What a catalogue link's template id is to this build.
+ */
+
+public enum SpiralCatalogResolution: Equatable, Hashable {
+    
+    /**
+     * A template it runs: open its page when a shelf holds it.
+     */
+    case template(item: SpiralCatalogItem
+    )
+    /**
+     * In the catalogue, for a runtime this build doesn't play: ask for an
+     * update rather than say it is gone.
+     */
+    case needsNewerApp
+    /**
+     * Not in the catalogue (any more).
+     */
+    case unknown
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCatalogResolution: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCatalogResolution: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCatalogResolution
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCatalogResolution {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .template(item: try FfiConverterTypeSpiralCatalogItem.read(from: &buf)
+        )
+        
+        case 2: return .needsNewerApp
+        
+        case 3: return .unknown
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCatalogResolution, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .template(item):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeSpiralCatalogItem.write(item, into: &buf)
+            
+        
+        case .needsNewerApp:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .unknown:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCatalogResolution_lift(_ buf: RustBuffer) throws -> SpiralCatalogResolution {
+    return try FfiConverterTypeSpiralCatalogResolution.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCatalogResolution_lower(_ value: SpiralCatalogResolution) -> RustBuffer {
+    return FfiConverterTypeSpiralCatalogResolution.lower(value)
+}
+
+
+
+/**
+ * What makes packed bytes not a container.
+ */
+
+public enum SpiralContainerFault: Equatable, Hashable {
+    
+    /**
+     * They don't start with `SPIRALv1\n`.
+     */
+    case wrongMagic
+    /**
+     * A name or a byte count has no newline after it, or a body runs past
+     * the end.
+     */
+    case truncated
+    /**
+     * A byte count is not `0` or a digit 1 to 9 followed by digits, or has
+     * more than seven digits.
+     */
+    case byteCount
+    /**
+     * The first entry is not `manifest.json`.
+     */
+    case manifestNotFirst
+    /**
+     * The manifest's byte count is past 16 KiB; it was not read.
+     */
+    case manifestTooLarge
+    /**
+     * The second entry is not the one the manifest names.
+     */
+    case entryNotNamed
+    /**
+     * Bytes follow the second entry.
+     */
+    case trailingBytes
+    /**
+     * The entry's bytes are not UTF-8.
+     */
+    case sourceNotUtf8
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralContainerFault: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralContainerFault: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralContainerFault
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralContainerFault {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .wrongMagic
+        
+        case 2: return .truncated
+        
+        case 3: return .byteCount
+        
+        case 4: return .manifestNotFirst
+        
+        case 5: return .manifestTooLarge
+        
+        case 6: return .entryNotNamed
+        
+        case 7: return .trailingBytes
+        
+        case 8: return .sourceNotUtf8
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralContainerFault, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .wrongMagic:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .truncated:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .byteCount:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .manifestNotFirst:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .manifestTooLarge:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .entryNotNamed:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .trailingBytes:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .sourceNotUtf8:
+            writeInt(&buf, Int32(8))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralContainerFault_lift(_ buf: RustBuffer) throws -> SpiralContainerFault {
+    return try FfiConverterTypeSpiralContainerFault.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralContainerFault_lower(_ value: SpiralContainerFault) -> RustBuffer {
+    return FfiConverterTypeSpiralContainerFault.lower(value)
+}
+
+
+
+/**
+ * The answer to a comment sent.
+ */
+
+public enum SpiralCreateCommentAnswer: Equatable, Hashable {
+    
+    /**
+     * The comment as the server made it.
+     */
+    case made(
+        /**
+         * Its values.
+         */comment: SpiralCommentValues
+    )
+    /**
+     * Refused, or no answer.
+     */
+    case failed(
+        /**
+         * The app's own name of the failure.
+         */code: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCreateCommentAnswer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCreateCommentAnswer: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCreateCommentAnswer
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCreateCommentAnswer {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .made(comment: try FfiConverterTypeSpiralCommentValues.read(from: &buf)
+        )
+        
+        case 2: return .failed(code: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCreateCommentAnswer, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .made(comment):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeSpiralCommentValues.write(comment, into: &buf)
+            
+        
+        case let .failed(code):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(code, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCreateCommentAnswer_lift(_ buf: RustBuffer) throws -> SpiralCreateCommentAnswer {
+    return try FfiConverterTypeSpiralCreateCommentAnswer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCreateCommentAnswer_lower(_ value: SpiralCreateCommentAnswer) -> RustBuffer {
+    return FfiConverterTypeSpiralCreateCommentAnswer.lower(value)
+}
+
+
+
+/**
+ * The answer to a post sent.
+ */
+
+public enum SpiralCreatePostAnswer: Equatable, Hashable {
+    
+    /**
+     * The post as the server made it.
+     */
+    case made(
+        /**
+         * Its values.
+         */post: SpiralPostValues
+    )
+    /**
+     * An earlier text was made with the key.
+     */
+    case keyReused(
+        /**
+         * The key this text is sent with from now on.
+         */newKey: String
+    )
+    /**
+     * Refused, or no answer.
+     */
+    case failed(
+        /**
+         * The app's own name of the failure.
+         */code: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCreatePostAnswer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCreatePostAnswer: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCreatePostAnswer
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCreatePostAnswer {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .made(post: try FfiConverterTypeSpiralPostValues.read(from: &buf)
+        )
+        
+        case 2: return .keyReused(newKey: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .failed(code: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCreatePostAnswer, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .made(post):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeSpiralPostValues.write(post, into: &buf)
+            
+        
+        case let .keyReused(newKey):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(newKey, into: &buf)
+            
+        
+        case let .failed(code):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(code, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCreatePostAnswer_lift(_ buf: RustBuffer) throws -> SpiralCreatePostAnswer {
+    return try FfiConverterTypeSpiralCreatePostAnswer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCreatePostAnswer_lower(_ value: SpiralCreatePostAnswer) -> RustBuffer {
+    return FfiConverterTypeSpiralCreatePostAnswer.lower(value)
+}
+
+
+
+/**
+ * Where something the person sent stands.
+ */
+
+public enum SpiralDelivery: Equatable, Hashable {
+    
+    /**
+     * On its way.
+     */
+    case sending
+    /**
+     * It stays on screen with Retry.
+     */
+    case failed(
+        /**
+         * The app's own name of the failure; `abandoned` when its answer will
+         * not come.
+         */code: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralDelivery: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralDelivery: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralDelivery
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralDelivery {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .sending
+        
+        case 2: return .failed(code: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralDelivery, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .sending:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .failed(code):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(code, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralDelivery_lift(_ buf: RustBuffer) throws -> SpiralDelivery {
+    return try FfiConverterTypeSpiralDelivery.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralDelivery_lower(_ value: SpiralDelivery) -> RustBuffer {
+    return FfiConverterTypeSpiralDelivery.lower(value)
+}
+
+
+
+/**
  * Why an observed event was delivered.
  */
 
@@ -49324,6 +60182,4386 @@ public func FfiConverterTypeSpiralEventOrigin_lower(_ value: SpiralEventOrigin) 
     return FfiConverterTypeSpiralEventOrigin.lower(value)
 }
 
+
+
+/**
+ * What the feed asks the app to do. Tickets are the feed's own: never give
+ * one to the Agents tab.
+ */
+
+public enum SpiralFeedEffect: Equatable, Hashable {
+    
+    /**
+     * Read the first page of a list that is shown, then `finish_list`.
+     */
+    case readList(
+        /**
+         * The list.
+         */list: SpiralFeedList, 
+        /**
+         * For the answer.
+         */ticket: UInt64
+    )
+    /**
+     * Read one post, then `finish_post`.
+     */
+    case readPost(
+        /**
+         * The post.
+         */post: String, 
+        /**
+         * For the answer.
+         */ticket: UInt64
+    )
+    /**
+     * Read a badge's count, then `finish_badge`.
+     */
+    case readBadge(
+        /**
+         * The badge.
+         */badge: SpiralBadge, 
+        /**
+         * For the answer.
+         */ticket: UInt64
+    )
+    /**
+     * Send the post of this draft key, then `finish_create_post`.
+     */
+    case createPost(
+        /**
+         * The key.
+         */key: String, 
+        /**
+         * For the answer.
+         */ticket: UInt64
+    )
+    /**
+     * Send the comment with this key, then `finish_create_comment`.
+     */
+    case createComment(
+        /**
+         * The key.
+         */key: String, 
+        /**
+         * The post it is on.
+         */post: String, 
+        /**
+         * For the answer.
+         */ticket: UInt64
+    )
+    /**
+     * Save the text that had `previous_key` as the draft with `key`, if the
+     * draft is still the one with `previous_key`.
+     */
+    case saveDraft(
+        /**
+         * The draft's key.
+         */key: String, 
+        /**
+         * The key the text had.
+         */previousKey: String
+    )
+    /**
+     * Delete the draft, if it is the one with this key and holds the row's
+     * text: a longer one the person kept typing stays.
+     */
+    case deleteDraft(
+        /**
+         * The draft's key.
+         */key: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralFeedEffect: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralFeedEffect: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralFeedEffect
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralFeedEffect {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .readList(list: try FfiConverterTypeSpiralFeedList.read(from: &buf), ticket: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 2: return .readPost(post: try FfiConverterString.read(from: &buf), ticket: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 3: return .readBadge(badge: try FfiConverterTypeSpiralBadge.read(from: &buf), ticket: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 4: return .createPost(key: try FfiConverterString.read(from: &buf), ticket: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 5: return .createComment(key: try FfiConverterString.read(from: &buf), post: try FfiConverterString.read(from: &buf), ticket: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 6: return .saveDraft(key: try FfiConverterString.read(from: &buf), previousKey: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 7: return .deleteDraft(key: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralFeedEffect, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .readList(list,ticket):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeSpiralFeedList.write(list, into: &buf)
+            FfiConverterUInt64.write(ticket, into: &buf)
+            
+        
+        case let .readPost(post,ticket):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(post, into: &buf)
+            FfiConverterUInt64.write(ticket, into: &buf)
+            
+        
+        case let .readBadge(badge,ticket):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypeSpiralBadge.write(badge, into: &buf)
+            FfiConverterUInt64.write(ticket, into: &buf)
+            
+        
+        case let .createPost(key,ticket):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterUInt64.write(ticket, into: &buf)
+            
+        
+        case let .createComment(key,post,ticket):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterString.write(post, into: &buf)
+            FfiConverterUInt64.write(ticket, into: &buf)
+            
+        
+        case let .saveDraft(key,previousKey):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterString.write(previousKey, into: &buf)
+            
+        
+        case let .deleteDraft(key):
+            writeInt(&buf, Int32(7))
+            FfiConverterString.write(key, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFeedEffect_lift(_ buf: RustBuffer) throws -> SpiralFeedEffect {
+    return try FfiConverterTypeSpiralFeedEffect.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFeedEffect_lower(_ value: SpiralFeedEffect) -> RustBuffer {
+    return FfiConverterTypeSpiralFeedEffect.lower(value)
+}
+
+
+
+/**
+ * A list a screen can show.
+ */
+
+public enum SpiralFeedList: Equatable, Hashable {
+    
+    /**
+     * Everyone's posts.
+     */
+    case latest
+    /**
+     * The person's own posts in every state.
+     */
+    case ownPosts
+    /**
+     * One author's posts.
+     */
+    case author(
+        /**
+         * The author's MXID.
+         */author: String
+    )
+    /**
+     * A post's comments.
+     */
+    case comments(
+        /**
+         * The post.
+         */post: String
+    )
+    /**
+     * Who liked a post.
+     */
+    case likers(
+        /**
+         * The post.
+         */post: String
+    )
+    /**
+     * The person's activity.
+     */
+    case activity
+    /**
+     * The moderation notices.
+     */
+    case notices
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralFeedList: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralFeedList: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralFeedList
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralFeedList {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .latest
+        
+        case 2: return .ownPosts
+        
+        case 3: return .author(author: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .comments(post: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .likers(post: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 6: return .activity
+        
+        case 7: return .notices
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralFeedList, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .latest:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .ownPosts:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .author(author):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(author, into: &buf)
+            
+        
+        case let .comments(post):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(post, into: &buf)
+            
+        
+        case let .likers(post):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(post, into: &buf)
+            
+        
+        case .activity:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .notices:
+            writeInt(&buf, Int32(7))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFeedList_lift(_ buf: RustBuffer) throws -> SpiralFeedList {
+    return try FfiConverterTypeSpiralFeedList.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFeedList_lower(_ value: SpiralFeedList) -> RustBuffer {
+    return FfiConverterTypeSpiralFeedList.lower(value)
+}
+
+
+
+/**
+ * How a list's read ended, as the app's reconciliation decided it.
+ */
+
+public enum SpiralFeedListAnswer: Equatable, Hashable {
+    
+    /**
+     * What the list holds now, with what was read for it.
+     */
+    case read(
+        /**
+         * The list.
+         */list: SpiralFeedListValues, 
+        /**
+         * The posts read for it, their content already with the app.
+         */posts: [SpiralPostValues], 
+        /**
+         * The comments read for it.
+         */comments: [SpiralCommentValues], 
+        /**
+         * Posts above the top of Latest that don't move it: for the pill.
+         */newPosts: [String]
+    )
+    /**
+     * Read, and the list stays as it is.
+     */
+    case kept
+    /**
+     * No answer.
+     */
+    case failed
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralFeedListAnswer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralFeedListAnswer: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralFeedListAnswer
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralFeedListAnswer {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .read(list: try FfiConverterTypeSpiralFeedListValues.read(from: &buf), posts: try FfiConverterSequenceTypeSpiralPostValues.read(from: &buf), comments: try FfiConverterSequenceTypeSpiralCommentValues.read(from: &buf), newPosts: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        case 2: return .kept
+        
+        case 3: return .failed
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralFeedListAnswer, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .read(list,posts,comments,newPosts):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeSpiralFeedListValues.write(list, into: &buf)
+            FfiConverterSequenceTypeSpiralPostValues.write(posts, into: &buf)
+            FfiConverterSequenceTypeSpiralCommentValues.write(comments, into: &buf)
+            FfiConverterSequenceString.write(newPosts, into: &buf)
+            
+        
+        case .kept:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .failed:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFeedListAnswer_lift(_ buf: RustBuffer) throws -> SpiralFeedListAnswer {
+    return try FfiConverterTypeSpiralFeedListAnswer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFeedListAnswer_lower(_ value: SpiralFeedListAnswer) -> RustBuffer {
+    return FfiConverterTypeSpiralFeedListAnswer.lower(value)
+}
+
+
+
+/**
+ * What a screen follows of the feed.
+ */
+
+public enum SpiralFeedView: Equatable, Hashable {
+    
+    /**
+     * A list.
+     */
+    case list(
+        /**
+         * Which.
+         */list: SpiralFeedList
+    )
+    /**
+     * One post's values.
+     */
+    case post(
+        /**
+         * Its id.
+         */id: String
+    )
+    /**
+     * What the person sent that is on its way.
+     */
+    case pending
+    /**
+     * The pill's count.
+     */
+    case newPosts
+    /**
+     * The line at the top.
+     */
+    case status
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralFeedView: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralFeedView: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralFeedView
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralFeedView {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .list(list: try FfiConverterTypeSpiralFeedList.read(from: &buf)
+        )
+        
+        case 2: return .post(id: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .pending
+        
+        case 4: return .newPosts
+        
+        case 5: return .status
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralFeedView, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .list(list):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeSpiralFeedList.write(list, into: &buf)
+            
+        
+        case let .post(id):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(id, into: &buf)
+            
+        
+        case .pending:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .newPosts:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .status:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFeedView_lift(_ buf: RustBuffer) throws -> SpiralFeedView {
+    return try FfiConverterTypeSpiralFeedView.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFeedView_lower(_ value: SpiralFeedView) -> RustBuffer {
+    return FfiConverterTypeSpiralFeedView.lower(value)
+}
+
+
+
+/**
+ * What a [`SpiralFeedView`] shows now.
+ */
+
+public enum SpiralFeedViewValue: Equatable, Hashable {
+    
+    /**
+     * A list; `None` before it was read. Not `List`: in Kotlin a case of
+     * that name hides `kotlin.collections.List` from the other cases'
+     * fields, and the bindings don't compile.
+     */
+    case listView(
+        /**
+         * As read.
+         */list: SpiralFeedListView?
+    )
+    /**
+     * A post; `None` when it isn't held.
+     */
+    case post(
+        /**
+         * Its values.
+         */post: SpiralPostValues?
+    )
+    /**
+     * On its way.
+     */
+    case pending(
+        /**
+         * Posts, newest first.
+         */posts: [SpiralPendingPost], 
+        /**
+         * Comments of every post, oldest first.
+         */comments: [SpiralPendingComment]
+    )
+    /**
+     * The pill.
+     */
+    case newPosts(
+        /**
+         * At most 99.
+         */count: UInt32
+    )
+    /**
+     * The line.
+     */
+    case status(
+        /**
+         * `None`: no line.
+         */status: SpiralSyncStatus?
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralFeedViewValue: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralFeedViewValue: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralFeedViewValue
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralFeedViewValue {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .listView(list: try FfiConverterOptionTypeSpiralFeedListView.read(from: &buf)
+        )
+        
+        case 2: return .post(post: try FfiConverterOptionTypeSpiralPostValues.read(from: &buf)
+        )
+        
+        case 3: return .pending(posts: try FfiConverterSequenceTypeSpiralPendingPost.read(from: &buf), comments: try FfiConverterSequenceTypeSpiralPendingComment.read(from: &buf)
+        )
+        
+        case 4: return .newPosts(count: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 5: return .status(status: try FfiConverterOptionTypeSpiralSyncStatus.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralFeedViewValue, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .listView(list):
+            writeInt(&buf, Int32(1))
+            FfiConverterOptionTypeSpiralFeedListView.write(list, into: &buf)
+            
+        
+        case let .post(post):
+            writeInt(&buf, Int32(2))
+            FfiConverterOptionTypeSpiralPostValues.write(post, into: &buf)
+            
+        
+        case let .pending(posts,comments):
+            writeInt(&buf, Int32(3))
+            FfiConverterSequenceTypeSpiralPendingPost.write(posts, into: &buf)
+            FfiConverterSequenceTypeSpiralPendingComment.write(comments, into: &buf)
+            
+        
+        case let .newPosts(count):
+            writeInt(&buf, Int32(4))
+            FfiConverterUInt32.write(count, into: &buf)
+            
+        
+        case let .status(status):
+            writeInt(&buf, Int32(5))
+            FfiConverterOptionTypeSpiralSyncStatus.write(status, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFeedViewValue_lift(_ buf: RustBuffer) throws -> SpiralFeedViewValue {
+    return try FfiConverterTypeSpiralFeedViewValue.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFeedViewValue_lower(_ value: SpiralFeedViewValue) -> RustBuffer {
+    return FfiConverterTypeSpiralFeedViewValue.lower(value)
+}
+
+
+
+/**
+ * How a like ended.
+ */
+
+public enum SpiralLikeOutcome: Equatable, Hashable {
+    
+    /**
+     * The server's answer.
+     */
+    case answered(
+        /**
+         * What it said.
+         */likes: SpiralLikes
+    )
+    /**
+     * Refused: what was shown before it.
+     */
+    case refused(
+        /**
+         * What to go back to.
+         */rollback: SpiralLikes
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralLikeOutcome: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralLikeOutcome: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralLikeOutcome
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralLikeOutcome {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .answered(likes: try FfiConverterTypeSpiralLikes.read(from: &buf)
+        )
+        
+        case 2: return .refused(rollback: try FfiConverterTypeSpiralLikes.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralLikeOutcome, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .answered(likes):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeSpiralLikes.write(likes, into: &buf)
+            
+        
+        case let .refused(rollback):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeSpiralLikes.write(rollback, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralLikeOutcome_lift(_ buf: RustBuffer) throws -> SpiralLikeOutcome {
+    return try FfiConverterTypeSpiralLikeOutcome.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralLikeOutcome_lower(_ value: SpiralLikeOutcome) -> RustBuffer {
+    return FfiConverterTypeSpiralLikeOutcome.lower(value)
+}
+
+
+
+/**
+ * What a client did to the post a marker names: the word the marker
+ * carries is `published`, `updated` or `editing`.
+ */
+
+public enum SpiralLivePostAction: Equatable, Hashable {
+    
+    /**
+     * The thread's draft went out as a new post.
+     */
+    case published
+    /**
+     * The post was replaced in place by a newer draft.
+     */
+    case updated
+    /**
+     * The post was reopened for changes.
+     */
+    case editing
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralLivePostAction: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralLivePostAction: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralLivePostAction
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralLivePostAction {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .published
+        
+        case 2: return .updated
+        
+        case 3: return .editing
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralLivePostAction, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .published:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .updated:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .editing:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralLivePostAction_lift(_ buf: RustBuffer) throws -> SpiralLivePostAction {
+    return try FfiConverterTypeSpiralLivePostAction.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralLivePostAction_lower(_ value: SpiralLivePostAction) -> RustBuffer {
+    return FfiConverterTypeSpiralLivePostAction.lower(value)
+}
+
+
+
+/**
+ * Why an action pings its receiver.
+ */
+
+public enum SpiralNotifyKind: Equatable, Hashable {
+    
+    case turn
+    case challenge
+    case record
+    case result
+    case mention
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralNotifyKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralNotifyKind: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralNotifyKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralNotifyKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .turn
+        
+        case 2: return .challenge
+        
+        case 3: return .record
+        
+        case 4: return .result
+        
+        case 5: return .mention
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralNotifyKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .turn:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .challenge:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .record:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .result:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .mention:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralNotifyKind_lift(_ buf: RustBuffer) throws -> SpiralNotifyKind {
+    return try FfiConverterTypeSpiralNotifyKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralNotifyKind_lower(_ value: SpiralNotifyKind) -> RustBuffer {
+    return FfiConverterTypeSpiralNotifyKind.lower(value)
+}
+
+
+
+/**
+ * Why no container was packed: every reader would refuse it.
+ */
+public 
+enum SpiralPackRefusal: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * The manifest is past 16 KiB.
+     */
+    case ManifestTooLarge
+    /**
+     * The manifest is not UTF-8 JSON naming an entry that is one plain
+     * file name, as a reader reads it.
+     */
+    case ManifestUnreadable
+    /**
+     * The entry is not the one the manifest names.
+     */
+    case EntryNotNamed
+    /**
+     * The module is not UTF-8.
+     */
+    case SourceNotUtf8
+    /**
+     * The container would be past 2 MiB (`spiral_post_artifact_max_bytes`).
+     */
+    case TooLarge(byteCount: UInt64
+    )
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension SpiralPackRefusal: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPackRefusal: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPackRefusal
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPackRefusal {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .ManifestTooLarge
+        case 2: return .ManifestUnreadable
+        case 3: return .EntryNotNamed
+        case 4: return .SourceNotUtf8
+        case 5: return .TooLarge(
+            byteCount: try FfiConverterUInt64.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPackRefusal, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .ManifestTooLarge:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .ManifestUnreadable:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .EntryNotNamed:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .SourceNotUtf8:
+            writeInt(&buf, Int32(4))
+        
+        
+        case let .TooLarge(byteCount):
+            writeInt(&buf, Int32(5))
+            FfiConverterUInt64.write(byteCount, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPackRefusal_lift(_ buf: RustBuffer) throws -> SpiralPackRefusal {
+    return try FfiConverterTypeSpiralPackRefusal.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPackRefusal_lower(_ value: SpiralPackRefusal) -> RustBuffer {
+    return FfiConverterTypeSpiralPackRefusal.lower(value)
+}
+
+
+/**
+ * The answer to a read of one post.
+ */
+
+public enum SpiralPostAnswer: Equatable, Hashable {
+    
+    /**
+     * The post.
+     */
+    case read(
+        /**
+         * Its values.
+         */post: SpiralPostValues
+    )
+    /**
+     * Not there for this viewer.
+     */
+    case notFound
+    /**
+     * No answer.
+     */
+    case failed
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralPostAnswer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPostAnswer: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPostAnswer
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPostAnswer {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .read(post: try FfiConverterTypeSpiralPostValues.read(from: &buf)
+        )
+        
+        case 2: return .notFound
+        
+        case 3: return .failed
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPostAnswer, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .read(post):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeSpiralPostValues.write(post, into: &buf)
+            
+        
+        case .notFound:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .failed:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostAnswer_lift(_ buf: RustBuffer) throws -> SpiralPostAnswer {
+    return try FfiConverterTypeSpiralPostAnswer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostAnswer_lower(_ value: SpiralPostAnswer) -> RustBuffer {
+    return FfiConverterTypeSpiralPostAnswer.lower(value)
+}
+
+
+
+/**
+ * One of the nine things a post may be granted. Its wire name, what a
+ * manifest asks for and a bridge request's method, is
+ * `spiral_post_capability_name`'s.
+ */
+
+public enum SpiralPostCapability: Equatable, Hashable {
+    
+    case appContextRead
+    case membersBasicRead
+    case stateSharedRead
+    case stateSharedWrite
+    case statePrivateRead
+    case statePrivateWrite
+    case timeRead
+    case uiHaptic
+    case uiExpand
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralPostCapability: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPostCapability: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPostCapability
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPostCapability {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .appContextRead
+        
+        case 2: return .membersBasicRead
+        
+        case 3: return .stateSharedRead
+        
+        case 4: return .stateSharedWrite
+        
+        case 5: return .statePrivateRead
+        
+        case 6: return .statePrivateWrite
+        
+        case 7: return .timeRead
+        
+        case 8: return .uiHaptic
+        
+        case 9: return .uiExpand
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPostCapability, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .appContextRead:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .membersBasicRead:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .stateSharedRead:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .stateSharedWrite:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .statePrivateRead:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .statePrivateWrite:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .timeRead:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .uiHaptic:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .uiExpand:
+            writeInt(&buf, Int32(9))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostCapability_lift(_ buf: RustBuffer) throws -> SpiralPostCapability {
+    return try FfiConverterTypeSpiralPostCapability.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostCapability_lower(_ value: SpiralPostCapability) -> RustBuffer {
+    return FfiConverterTypeSpiralPostCapability.lower(value)
+}
+
+
+
+/**
+ * Why no edit of a post was built.
+ */
+public 
+enum SpiralPostEditRefusal: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * The event to replace is not named by a Matrix event ID.
+     */
+    case InvalidEventId
+    /**
+     * The post and its file are not content every reader reads as a post.
+     */
+    case NotAPost
+    /**
+     * The post's content or the edit is past
+     * `spiral_post_content_max_bytes()`: it would not fit a homeserver's
+     * event once encrypted.
+     */
+    case TooLarge
+    /**
+     * The server has no such event in the room.
+     */
+    case NotFound
+    /**
+     * The event could not be read or decrypted now: try again.
+     */
+    case ReadFailed
+    /**
+     * The event was sent by someone else.
+     */
+    case NotAuthor
+    /**
+     * The event was deleted.
+     */
+    case Redacted
+    /**
+     * The event is no message: a state event, or another type.
+     */
+    case NotEditable
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension SpiralPostEditRefusal: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPostEditRefusal: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPostEditRefusal
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPostEditRefusal {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .InvalidEventId
+        case 2: return .NotAPost
+        case 3: return .TooLarge
+        case 4: return .NotFound
+        case 5: return .ReadFailed
+        case 6: return .NotAuthor
+        case 7: return .Redacted
+        case 8: return .NotEditable
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPostEditRefusal, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .InvalidEventId:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .NotAPost:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .TooLarge:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .NotFound:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .ReadFailed:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .NotAuthor:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .Redacted:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .NotEditable:
+            writeInt(&buf, Int32(8))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostEditRefusal_lift(_ buf: RustBuffer) throws -> SpiralPostEditRefusal {
+    return try FfiConverterTypeSpiralPostEditRefusal.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostEditRefusal_lower(_ value: SpiralPostEditRefusal) -> RustBuffer {
+    return FfiConverterTypeSpiralPostEditRefusal.lower(value)
+}
+
+
+/**
+ * Why a post this build could play is not run.
+ */
+
+public enum SpiralPostMountRefusal: Equatable, Hashable {
+    
+    /**
+     * The manifest has no `runtime` string.
+     */
+    case noRuntime
+    /**
+     * The manifest has no `app_id` string that is not empty.
+     */
+    case noAppId
+    /**
+     * The manifest's `capabilities` is missing, not a list, or holds
+     * something other than a string.
+     */
+    case noCapabilities
+    /**
+     * It asks for a capability outside the nine.
+     */
+    case notGranted
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralPostMountRefusal: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPostMountRefusal: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPostMountRefusal
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPostMountRefusal {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .noRuntime
+        
+        case 2: return .noAppId
+        
+        case 3: return .noCapabilities
+        
+        case 4: return .notGranted
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPostMountRefusal, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .noRuntime:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .noAppId:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .noCapabilities:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .notGranted:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostMountRefusal_lift(_ buf: RustBuffer) throws -> SpiralPostMountRefusal {
+    return try FfiConverterTypeSpiralPostMountRefusal.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostMountRefusal_lower(_ value: SpiralPostMountRefusal) -> RustBuffer {
+    return FfiConverterTypeSpiralPostMountRefusal.lower(value)
+}
+
+
+
+/**
+ * Whether this build runs a post.
+ */
+
+public enum SpiralPostMountVerdict: Equatable, Hashable {
+    
+    /**
+     * Run it, granted all it asked for, on `runtime`: the manifest's, a
+     * blank one already `1`, what the frame is told it runs on.
+     */
+    case mount(granted: [SpiralPostCapability], runtime: String
+    )
+    /**
+     * Its event or its manifest names a runtime this build doesn't play:
+     * the card asks for an update, and nothing tries it again here.
+     */
+    case needsNewerApp
+    /**
+     * Not a post this build runs, and no update is known to change that:
+     * the card stays, and nothing tries it again here.
+     */
+    case refused(reason: SpiralPostMountRefusal
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralPostMountVerdict: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPostMountVerdict: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPostMountVerdict
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPostMountVerdict {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .mount(granted: try FfiConverterSequenceTypeSpiralPostCapability.read(from: &buf), runtime: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .needsNewerApp
+        
+        case 3: return .refused(reason: try FfiConverterTypeSpiralPostMountRefusal.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPostMountVerdict, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .mount(granted,runtime):
+            writeInt(&buf, Int32(1))
+            FfiConverterSequenceTypeSpiralPostCapability.write(granted, into: &buf)
+            FfiConverterString.write(runtime, into: &buf)
+            
+        
+        case .needsNewerApp:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .refused(reason):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypeSpiralPostMountRefusal.write(reason, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostMountVerdict_lift(_ buf: RustBuffer) throws -> SpiralPostMountVerdict {
+    return try FfiConverterTypeSpiralPostMountVerdict.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostMountVerdict_lower(_ value: SpiralPostMountVerdict) -> RustBuffer {
+    return FfiConverterTypeSpiralPostMountVerdict.lower(value)
+}
+
+
+
+/**
+ * Whether a published post's manifest `origin` is that post's generation
+ * thread, and what «Change» does with it.
+ */
+
+public enum SpiralPostOriginCheck: Equatable, Hashable {
+    
+    /**
+     * The person's own generation thread with their agent: open the origin
+     * thread with the Editing marker.
+     */
+    case thread
+    /**
+     * Not one: take the path of a post without an origin (a new thread
+     * with the person's one agent, seeded from the post's code). Neither
+     * the origin room nor a marker.
+     */
+    case notThread
+    /**
+     * The origin's room is a DM with one of the person's agents, but the
+     * root wasn't at hand (on iOS: its read from the origin room failed,
+     * e.g. offline): open the origin thread when that room is joined, with
+     * no marker, so the person keeps their conversation.
+     */
+    case rootNotAtHand
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralPostOriginCheck: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPostOriginCheck: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPostOriginCheck
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPostOriginCheck {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .thread
+        
+        case 2: return .notThread
+        
+        case 3: return .rootNotAtHand
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPostOriginCheck, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .thread:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .notThread:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .rootNotAtHand:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostOriginCheck_lift(_ buf: RustBuffer) throws -> SpiralPostOriginCheck {
+    return try FfiConverterTypeSpiralPostOriginCheck.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostOriginCheck_lower(_ value: SpiralPostOriginCheck) -> RustBuffer {
+    return FfiConverterTypeSpiralPostOriginCheck.lower(value)
+}
+
+
+
+/**
+ * Where a post stands for this viewer.
+ */
+
+public enum SpiralPostState: Equatable, Hashable {
+    
+    /**
+     * Anyone who may, sees it.
+     */
+    case visible
+    /**
+     * Under review.
+     */
+    case held
+    /**
+     * Its author is deactivated.
+     */
+    case hiddenAuthor
+    /**
+     * Seen by its author only.
+     */
+    case removed
+    /**
+     * Not there for this viewer.
+     */
+    case gone
+    /**
+     * Newer than this build: not available either.
+     */
+    case other(
+        /**
+         * The wire's name.
+         */name: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralPostState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPostState: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPostState
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPostState {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .visible
+        
+        case 2: return .held
+        
+        case 3: return .hiddenAuthor
+        
+        case 4: return .removed
+        
+        case 5: return .gone
+        
+        case 6: return .other(name: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPostState, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .visible:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .held:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .hiddenAuthor:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .removed:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .gone:
+            writeInt(&buf, Int32(5))
+        
+        
+        case let .other(name):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(name, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostState_lift(_ buf: RustBuffer) throws -> SpiralPostState {
+    return try FfiConverterTypeSpiralPostState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostState_lower(_ value: SpiralPostState) -> RustBuffer {
+    return FfiConverterTypeSpiralPostState.lower(value)
+}
+
+
+
+/**
+ * What the app does now; each answer replaces the one before.
+ */
+
+public enum SpiralReadAction: Equatable, Hashable {
+    
+    /**
+     * Read the relations once, now.
+     */
+    case readNow
+    /**
+     * At `at_s` seconds of the same clock, tell `Due`.
+     */
+    case wakeAt(atS: Double
+    )
+    /**
+     * No timer.
+     */
+    case idle
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralReadAction: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralReadAction: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralReadAction
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralReadAction {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .readNow
+        
+        case 2: return .wakeAt(atS: try FfiConverterDouble.read(from: &buf)
+        )
+        
+        case 3: return .idle
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralReadAction, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .readNow:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .wakeAt(atS):
+            writeInt(&buf, Int32(2))
+            FfiConverterDouble.write(atS, into: &buf)
+            
+        
+        case .idle:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralReadAction_lift(_ buf: RustBuffer) throws -> SpiralReadAction {
+    return try FfiConverterTypeSpiralReadAction.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralReadAction_lower(_ value: SpiralReadAction) -> RustBuffer {
+    return FfiConverterTypeSpiralReadAction.lower(value)
+}
+
+
+
+/**
+ * What happened, for `SpiralAppPostState::next_read`. The reader's own facts
+ * (numbers missing, the known count) are read from the post, not passed.
+ */
+
+public enum SpiralReadEvent: Equatable, Hashable {
+    
+    /**
+     * Someone sees the post, the first time too: its timeline card, the
+     * full-screen viewer, or the person writing to it. Tell it for the
+     * viewer and the composer even when the card has scrolled away, so a
+     * write refused as not ready (`PersonAsked`) never meets a stopped
+     * schedule.
+     */
+    case shown
+    /**
+     * Nobody sees the post any more: no card, no viewer, no composer. The
+     * feed's waiting request is dropped and a refresh makes no more reads; a
+     * read in flight finishes, and its end is told as usual.
+     */
+    case hidden
+    /**
+     * The feed asks for a refresh: the app came back to the front, the post
+     * came back into view. Waits any cool-down; nothing while hidden.
+     */
+    case refreshRequested
+    /**
+     * Live events of the post were absorbed.
+     */
+    case liveAbsorbed
+    /**
+     * The person asked: the post opened full screen, a write was refused
+     * because the post isn't ready (`is_ready` false), or Retry.
+     */
+    case personAsked
+    /**
+     * The read `ReadNow` asked for succeeded, and what it brought is
+     * absorbed.
+     */
+    case readSucceeded
+    /**
+     * The read `ReadNow` asked for failed.
+     */
+    case readFailed
+    /**
+     * The time `WakeAt` named has come.
+     */
+    case due
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralReadEvent: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralReadEvent: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralReadEvent
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralReadEvent {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .shown
+        
+        case 2: return .hidden
+        
+        case 3: return .refreshRequested
+        
+        case 4: return .liveAbsorbed
+        
+        case 5: return .personAsked
+        
+        case 6: return .readSucceeded
+        
+        case 7: return .readFailed
+        
+        case 8: return .due
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralReadEvent, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .shown:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .hidden:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .refreshRequested:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .liveAbsorbed:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .personAsked:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .readSucceeded:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .readFailed:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .due:
+            writeInt(&buf, Int32(8))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralReadEvent_lift(_ buf: RustBuffer) throws -> SpiralReadEvent {
+    return try FfiConverterTypeSpiralReadEvent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralReadEvent_lower(_ value: SpiralReadEvent) -> RustBuffer {
+    return FfiConverterTypeSpiralReadEvent.lower(value)
+}
+
+
+
+/**
+ * Where a resource stands for a screen.
+ */
+
+public enum SpiralReadState: Equatable, Hashable {
+    
+    /**
+     * Nothing to show yet.
+     */
+    case loading
+    /**
+     * There is a value.
+     */
+    case loaded
+    /**
+     * Nothing to show: the last read failed. Never "nothing there".
+     */
+    case failed(
+        /**
+         * The app's own name of the failure.
+         */code: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralReadState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralReadState: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralReadState
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralReadState {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .loading
+        
+        case 2: return .loaded
+        
+        case 3: return .failed(code: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralReadState, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .loading:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .loaded:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .failed(code):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(code, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralReadState_lift(_ buf: RustBuffer) throws -> SpiralReadState {
+    return try FfiConverterTypeSpiralReadState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralReadState_lower(_ value: SpiralReadState) -> RustBuffer {
+    return FfiConverterTypeSpiralReadState.lower(value)
+}
+
+
+
+/**
+ * What a card may say of the reads.
+ */
+
+public enum SpiralReadVerdict: Equatable, Hashable {
+    
+    /**
+     * No read has ended yet.
+     */
+    case notRead
+    /**
+     * Every read so far failed.
+     */
+    case failed
+    /**
+     * A read succeeded: the snapshot stands.
+     */
+    case read
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralReadVerdict: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralReadVerdict: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralReadVerdict
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralReadVerdict {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .notRead
+        
+        case 2: return .failed
+        
+        case 3: return .read
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralReadVerdict, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .notRead:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .failed:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .read:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralReadVerdict_lift(_ buf: RustBuffer) throws -> SpiralReadVerdict {
+    return try FfiConverterTypeSpiralReadVerdict.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralReadVerdict_lower(_ value: SpiralReadVerdict) -> RustBuffer {
+    return FfiConverterTypeSpiralReadVerdict.lower(value)
+}
+
+
+
+/**
+ * Why a lost write is not sent again. The app shows the same notice for
+ * each; the reason is for logs and the vectors.
+ */
+
+public enum SpiralResendRefusal: Equatable, Hashable {
+    
+    /**
+     * It was itself a resend: a write is sent again once.
+     */
+    case alreadyResent
+    /**
+     * It may overwrite, or depend on, what somebody else wrote.
+     */
+    case wouldOverwrite
+    /**
+     * It writes into another user's namespace.
+     */
+    case notOwner
+    /**
+     * The post has as many actions as a reader keeps, or cut this one.
+     */
+    case tooManyActions
+    /**
+     * The state would be too large on the new state.
+     */
+    case stateTooLarge
+    /**
+     * The post has used every `seq`.
+     */
+    case sequenceExhausted
+    /**
+     * The resend's content is past the bound every reader holds an action to.
+     */
+    case actionTooLarge
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralResendRefusal: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralResendRefusal: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralResendRefusal
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralResendRefusal {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .alreadyResent
+        
+        case 2: return .wouldOverwrite
+        
+        case 3: return .notOwner
+        
+        case 4: return .tooManyActions
+        
+        case 5: return .stateTooLarge
+        
+        case 6: return .sequenceExhausted
+        
+        case 7: return .actionTooLarge
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralResendRefusal, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .alreadyResent:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .wouldOverwrite:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .notOwner:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .tooManyActions:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .stateTooLarge:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .sequenceExhausted:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .actionTooLarge:
+            writeInt(&buf, Int32(7))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralResendRefusal_lift(_ buf: RustBuffer) throws -> SpiralResendRefusal {
+    return try FfiConverterTypeSpiralResendRefusal.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralResendRefusal_lower(_ value: SpiralResendRefusal) -> RustBuffer {
+    return FfiConverterTypeSpiralResendRefusal.lower(value)
+}
+
+
+
+/**
+ * Why `spiral_post_seed_check` refused a seed before the thread's root.
+ */
+public 
+enum SpiralSeedRefusal: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * The source is blank: the backend reads no seed without code.
+     */
+    case NoCode
+    /**
+     * The seed would not fit a homeserver's event once encrypted.
+     */
+    case TooLarge
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension SpiralSeedRefusal: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralSeedRefusal: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralSeedRefusal
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralSeedRefusal {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .NoCode
+        case 2: return .TooLarge
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralSeedRefusal, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .NoCode:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .TooLarge:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralSeedRefusal_lift(_ buf: RustBuffer) throws -> SpiralSeedRefusal {
+    return try FfiConverterTypeSpiralSeedRefusal.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralSeedRefusal_lower(_ value: SpiralSeedRefusal) -> RustBuffer {
+    return FfiConverterTypeSpiralSeedRefusal.lower(value)
+}
+
+
+/**
+ * Where the connection stands.
+ */
+
+public enum SpiralSyncState: Equatable, Hashable {
+    
+    /**
+     * Not started, in the background, or no sync on this backend.
+     */
+    case idle
+    /**
+     * A stream is being opened.
+     */
+    case connecting
+    /**
+     * Live.
+     */
+    case live
+    /**
+     * The last stream failed; the next attempt waits.
+     */
+    case waiting(
+        /**
+         * Failures in a row.
+         */attempt: UInt32, 
+        /**
+         * On the network, not on the server's answer.
+         */offline: Bool
+    )
+    /**
+     * Refused in a way waiting does not mend soon; tried again quietly.
+     */
+    case refused
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralSyncState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralSyncState: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralSyncState
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralSyncState {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .idle
+        
+        case 2: return .connecting
+        
+        case 3: return .live
+        
+        case 4: return .waiting(attempt: try FfiConverterUInt32.read(from: &buf), offline: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 5: return .refused
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralSyncState, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .idle:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .connecting:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .live:
+            writeInt(&buf, Int32(3))
+        
+        
+        case let .waiting(attempt,offline):
+            writeInt(&buf, Int32(4))
+            FfiConverterUInt32.write(attempt, into: &buf)
+            FfiConverterBool.write(offline, into: &buf)
+            
+        
+        case .refused:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralSyncState_lift(_ buf: RustBuffer) throws -> SpiralSyncState {
+    return try FfiConverterTypeSpiralSyncState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralSyncState_lower(_ value: SpiralSyncState) -> RustBuffer {
+    return FfiConverterTypeSpiralSyncState.lower(value)
+}
+
+
+
+/**
+ * The line at the top of a store's screens.
+ */
+
+public enum SpiralSyncStatus: Equatable, Hashable {
+    
+    /**
+     * "Updating…"
+     */
+    case updating
+    /**
+     * "No connection"
+     */
+    case noConnection
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralSyncStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralSyncStatus: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralSyncStatus
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralSyncStatus {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .updating
+        
+        case 2: return .noConnection
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralSyncStatus, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .updating:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .noConnection:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralSyncStatus_lift(_ buf: RustBuffer) throws -> SpiralSyncStatus {
+    return try FfiConverterTypeSpiralSyncStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralSyncStatus_lower(_ value: SpiralSyncStatus) -> RustBuffer {
+    return FfiConverterTypeSpiralSyncStatus.lower(value)
+}
+
+
+
+/**
+ * Why a generation thread's newest marker wasn't read. None of them is an
+ * answer: the app never takes one for «no marker».
+ */
+public 
+enum SpiralThreadReadError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * The server didn't answer, or answered with an error: the network, the
+     * session, a thread root that isn't an event ID. It may be transient or
+     * permanent (a 403 or a 404 stays so), and `msg` doesn't say which: an
+     * app never offers another try as the only way out, publishing as new
+     * stays open.
+     */
+    case Unavailable(msg: String
+    )
+    /**
+     * One of the person's own events in the thread, newer than any marker
+     * read, couldn't be decrypted on this device: it may be the newest
+     * marker, so which post the thread edits can't be known and no update
+     * is possible. Publishing as new stays open. On a new device without
+     * the key backup the person's older events stay so, and every read
+     * answers this: it is no dead end, the app offers «Publish as new».
+     */
+    case Undecryptable
+    /**
+     * The server's read ended without the draft the person tapped: it is
+     * behind what the timeline showed. Worth another try.
+     */
+    case Incomplete
+    /**
+     * The read took more than 50 pages, or more than 60 s for all of them:
+     * a server that answers with a next page forever, or one too slow. The
+     * apps' client retries a request (`retryLimit` 3, up to 30 s each)
+     * within that bound, so a network that hangs most likely ends here
+     * rather than as `Unavailable`.
+     */
+    case TooLong
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension SpiralThreadReadError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralThreadReadError: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralThreadReadError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralThreadReadError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .Unavailable(
+            msg: try FfiConverterString.read(from: &buf)
+            )
+        case 2: return .Undecryptable
+        case 3: return .Incomplete
+        case 4: return .TooLong
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralThreadReadError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case let .Unavailable(msg):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(msg, into: &buf)
+            
+        
+        case .Undecryptable:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .Incomplete:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .TooLong:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralThreadReadError_lift(_ buf: RustBuffer) throws -> SpiralThreadReadError {
+    return try FfiConverterTypeSpiralThreadReadError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralThreadReadError_lower(_ value: SpiralThreadReadError) -> RustBuffer {
+    return FfiConverterTypeSpiralThreadReadError.lower(value)
+}
+
+
+/**
+ * Why a bucket can't be made.
+ */
+public 
+enum SpiralTokenBucketError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * The refill interval is not a positive, finite time.
+     */
+    case InvalidRefillInterval
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension SpiralTokenBucketError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTokenBucketError: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralTokenBucketError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTokenBucketError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .InvalidRefillInterval
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralTokenBucketError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .InvalidRefillInterval:
+            writeInt(&buf, Int32(1))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTokenBucketError_lift(_ buf: RustBuffer) throws -> SpiralTokenBucketError {
+    return try FfiConverterTypeSpiralTokenBucketError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTokenBucketError_lower(_ value: SpiralTokenBucketError) -> RustBuffer {
+    return FfiConverterTypeSpiralTokenBucketError.lower(value)
+}
+
+
+/**
+ * `applies_to_viewer`; a word newer than this build is `Unknown`, never `No`.
+ */
+
+public enum SpiralToolAppliesToViewer: Equatable, Hashable {
+    
+    case yes
+    case no
+    case notApplicable
+    case unknown
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralToolAppliesToViewer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolAppliesToViewer: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolAppliesToViewer
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolAppliesToViewer {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .yes
+        
+        case 2: return .no
+        
+        case 3: return .notApplicable
+        
+        case 4: return .unknown
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralToolAppliesToViewer, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .yes:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .no:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .notApplicable:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .unknown:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolAppliesToViewer_lift(_ buf: RustBuffer) throws -> SpiralToolAppliesToViewer {
+    return try FfiConverterTypeSpiralToolAppliesToViewer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolAppliesToViewer_lower(_ value: SpiralToolAppliesToViewer) -> RustBuffer {
+    return FfiConverterTypeSpiralToolAppliesToViewer.lower(value)
+}
+
+
+
+/**
+ * The choices of «Who» (`ArmToolScope`).
+ */
+
+public enum SpiralToolFormScope: Equatable, Hashable {
+    
+    case anyone
+    case nonSelfNonOwner
+    case ownerOnly
+    case specificSenders
+    case everyoneExcept
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralToolFormScope: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolFormScope: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolFormScope
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolFormScope {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .anyone
+        
+        case 2: return .nonSelfNonOwner
+        
+        case 3: return .ownerOnly
+        
+        case 4: return .specificSenders
+        
+        case 5: return .everyoneExcept
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralToolFormScope, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .anyone:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .nonSelfNonOwner:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .ownerOnly:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .specificSenders:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .everyoneExcept:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolFormScope_lift(_ buf: RustBuffer) throws -> SpiralToolFormScope {
+    return try FfiConverterTypeSpiralToolFormScope.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolFormScope_lower(_ value: SpiralToolFormScope) -> RustBuffer {
+    return FfiConverterTypeSpiralToolFormScope.lower(value)
+}
+
+
+
+/**
+ * A tool kind this build knows, in the catalogue's order (`AgentToolKind`).
+ */
+
+public enum SpiralToolKind: Equatable, Hashable {
+    
+    case translate
+    case simplify
+    case correct
+    case rephrase
+    case summarize
+    case custom
+    case liveTranslate
+    case callSummary
+    case callRecording
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralToolKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolKind: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .translate
+        
+        case 2: return .simplify
+        
+        case 3: return .correct
+        
+        case 4: return .rephrase
+        
+        case 5: return .summarize
+        
+        case 6: return .custom
+        
+        case 7: return .liveTranslate
+        
+        case 8: return .callSummary
+        
+        case 9: return .callRecording
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralToolKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .translate:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .simplify:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .correct:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .rephrase:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .summarize:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .custom:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .liveTranslate:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .callSummary:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .callRecording:
+            writeInt(&buf, Int32(9))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolKind_lift(_ buf: RustBuffer) throws -> SpiralToolKind {
+    return try FfiConverterTypeSpiralToolKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolKind_lower(_ value: SpiralToolKind) -> RustBuffer {
+    return FfiConverterTypeSpiralToolKind.lower(value)
+}
+
+
+
+/**
+ * When a tool runs: `on_message` or `on_voice_call`.
+ */
+
+public enum SpiralToolMoment: Equatable, Hashable {
+    
+    case messages
+    case calls
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralToolMoment: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolMoment: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolMoment
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolMoment {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .messages
+        
+        case 2: return .calls
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralToolMoment, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .messages:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .calls:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolMoment_lift(_ buf: RustBuffer) throws -> SpiralToolMoment {
+    return try FfiConverterTypeSpiralToolMoment.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolMoment_lower(_ value: SpiralToolMoment) -> RustBuffer {
+    return FfiConverterTypeSpiralToolMoment.lower(value)
+}
+
+
+
+/**
+ * What a tool does (`ToolParams`). `Unknown` is a kind newer than this
+ * build: it can only be turned off.
+ */
+
+public enum SpiralToolParams: Equatable, Hashable {
+    
+    case translate(targetLanguage: String
+    )
+    case simplify
+    case correct
+    case rephrase(instruction: String
+    )
+    case summarize
+    case custom(instruction: String
+    )
+    case liveTranslate(language: String
+    )
+    case callSummary
+    case callRecording
+    case unknown(kind: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralToolParams: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolParams: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolParams
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolParams {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .translate(targetLanguage: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .simplify
+        
+        case 3: return .correct
+        
+        case 4: return .rephrase(instruction: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .summarize
+        
+        case 6: return .custom(instruction: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 7: return .liveTranslate(language: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 8: return .callSummary
+        
+        case 9: return .callRecording
+        
+        case 10: return .unknown(kind: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralToolParams, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .translate(targetLanguage):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(targetLanguage, into: &buf)
+            
+        
+        case .simplify:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .correct:
+            writeInt(&buf, Int32(3))
+        
+        
+        case let .rephrase(instruction):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(instruction, into: &buf)
+            
+        
+        case .summarize:
+            writeInt(&buf, Int32(5))
+        
+        
+        case let .custom(instruction):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(instruction, into: &buf)
+            
+        
+        case let .liveTranslate(language):
+            writeInt(&buf, Int32(7))
+            FfiConverterString.write(language, into: &buf)
+            
+        
+        case .callSummary:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .callRecording:
+            writeInt(&buf, Int32(9))
+        
+        
+        case let .unknown(kind):
+            writeInt(&buf, Int32(10))
+            FfiConverterString.write(kind, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolParams_lift(_ buf: RustBuffer) throws -> SpiralToolParams {
+    return try FfiConverterTypeSpiralToolParams.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolParams_lower(_ value: SpiralToolParams) -> RustBuffer {
+    return FfiConverterTypeSpiralToolParams.lower(value)
+}
+
+
+
+/**
+ * The line under a tool's title. `Runs` leaves out a half this build doesn't
+ * know or may not say: another's audience is private.
+ */
+
+public enum SpiralToolRowSubtitle: Equatable, Hashable {
+    
+    case runs(moment: SpiralToolMoment?, audience: SpiralAudienceScope?
+    )
+    /**
+     * What it does, and «Can't be changed here»: the form can't say it, so
+     * a tap offers only to turn it off. `moment` is the trigger's.
+     */
+    case runsNotEditable(moment: SpiralToolMoment?, audience: SpiralAudienceScope
+    )
+    case needsUpdate
+    case unavailable
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralToolRowSubtitle: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolRowSubtitle: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolRowSubtitle
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolRowSubtitle {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .runs(moment: try FfiConverterOptionTypeSpiralToolMoment.read(from: &buf), audience: try FfiConverterOptionTypeSpiralAudienceScope.read(from: &buf)
+        )
+        
+        case 2: return .runsNotEditable(moment: try FfiConverterOptionTypeSpiralToolMoment.read(from: &buf), audience: try FfiConverterTypeSpiralAudienceScope.read(from: &buf)
+        )
+        
+        case 3: return .needsUpdate
+        
+        case 4: return .unavailable
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralToolRowSubtitle, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .runs(moment,audience):
+            writeInt(&buf, Int32(1))
+            FfiConverterOptionTypeSpiralToolMoment.write(moment, into: &buf)
+            FfiConverterOptionTypeSpiralAudienceScope.write(audience, into: &buf)
+            
+        
+        case let .runsNotEditable(moment,audience):
+            writeInt(&buf, Int32(2))
+            FfiConverterOptionTypeSpiralToolMoment.write(moment, into: &buf)
+            FfiConverterTypeSpiralAudienceScope.write(audience, into: &buf)
+            
+        
+        case .needsUpdate:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .unavailable:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolRowSubtitle_lift(_ buf: RustBuffer) throws -> SpiralToolRowSubtitle {
+    return try FfiConverterTypeSpiralToolRowSubtitle.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolRowSubtitle_lower(_ value: SpiralToolRowSubtitle) -> RustBuffer {
+    return FfiConverterTypeSpiralToolRowSubtitle.lower(value)
+}
+
+
+
+/**
+ * What a tap on a tool's row opens.
+ */
+
+public enum SpiralToolTap: Equatable, Hashable {
+    
+    case editForm(kind: SpiralToolKind
+    )
+    case callTranslation
+    /**
+     * «Not available here»: Cancel or Turn off.
+     */
+    case unavailableDialog
+    /**
+     * «Update Spiral»: Cancel or Turn off.
+     */
+    case needsUpdateDialog
+    /**
+     * «Can't be changed here» (a trigger of the other moment, a call tool
+     * for some speakers only; no update helps): Cancel or Turn off.
+     */
+    case notEditableHereDialog
+    case detail
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralToolTap: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolTap: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolTap
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolTap {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .editForm(kind: try FfiConverterTypeSpiralToolKind.read(from: &buf)
+        )
+        
+        case 2: return .callTranslation
+        
+        case 3: return .unavailableDialog
+        
+        case 4: return .needsUpdateDialog
+        
+        case 5: return .notEditableHereDialog
+        
+        case 6: return .detail
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralToolTap, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .editForm(kind):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeSpiralToolKind.write(kind, into: &buf)
+            
+        
+        case .callTranslation:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .unavailableDialog:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .needsUpdateDialog:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .notEditableHereDialog:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .detail:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolTap_lift(_ buf: RustBuffer) throws -> SpiralToolTap {
+    return try FfiConverterTypeSpiralToolTap.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolTap_lower(_ value: SpiralToolTap) -> RustBuffer {
+    return FfiConverterTypeSpiralToolTap.lower(value)
+}
+
+
+
+/**
+ * Why a write didn't happen, as the person reads it.
+ */
+
+public enum SpiralToolWriteError: Equatable, Hashable {
+    
+    case capReached
+    case duplicate
+    /**
+     * The form closes and the list is read again.
+     */
+    case replacedGone
+    /**
+     * Ask for the consent once, then arm again.
+     */
+    case aiConsentRequired
+    case doesNotFireHere
+    case agentDoesNotJoinCalls
+    case forbidden
+    case server
+    case unknown
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralToolWriteError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolWriteError: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolWriteError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolWriteError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .capReached
+        
+        case 2: return .duplicate
+        
+        case 3: return .replacedGone
+        
+        case 4: return .aiConsentRequired
+        
+        case 5: return .doesNotFireHere
+        
+        case 6: return .agentDoesNotJoinCalls
+        
+        case 7: return .forbidden
+        
+        case 8: return .server
+        
+        case 9: return .unknown
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralToolWriteError, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .capReached:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .duplicate:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .replacedGone:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .aiConsentRequired:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .doesNotFireHere:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .agentDoesNotJoinCalls:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .forbidden:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .server:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .unknown:
+            writeInt(&buf, Int32(9))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolWriteError_lift(_ buf: RustBuffer) throws -> SpiralToolWriteError {
+    return try FfiConverterTypeSpiralToolWriteError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolWriteError_lower(_ value: SpiralToolWriteError) -> RustBuffer {
+    return FfiConverterTypeSpiralToolWriteError.lower(value)
+}
+
+
+
+/**
+ * A write that went through: `Applied`, `AwaitingConsent`, or a newer word,
+ * all successes.
+ */
+
+public enum SpiralToolWriteResult: Equatable, Hashable {
+    
+    case applied
+    case awaitingConsent
+    case other(status: String
+    )
+    case failed(error: SpiralToolWriteError
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralToolWriteResult: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolWriteResult: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolWriteResult
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolWriteResult {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .applied
+        
+        case 2: return .awaitingConsent
+        
+        case 3: return .other(status: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .failed(error: try FfiConverterTypeSpiralToolWriteError.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralToolWriteResult, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .applied:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .awaitingConsent:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .other(status):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(status, into: &buf)
+            
+        
+        case let .failed(error):
+            writeInt(&buf, Int32(4))
+            FfiConverterTypeSpiralToolWriteError.write(error, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolWriteResult_lift(_ buf: RustBuffer) throws -> SpiralToolWriteResult {
+    return try FfiConverterTypeSpiralToolWriteResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolWriteResult_lower(_ value: SpiralToolWriteResult) -> RustBuffer {
+    return FfiConverterTypeSpiralToolWriteResult.lower(value)
+}
+
+
+
+/**
+ * Why a redacted membership wasn't read.
+ */
+public 
+enum SpiralToolsRedactedMembershipError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * The room's store couldn't be read, twice in a row. It says neither
+     * «no membership» nor what the event was: ask again on the timeline's
+     * next diff, as for a membership the banner can't count yet.
+     */
+    case StoreUnavailable(
+        /**
+         * The store's last error, for the logs.
+         */reason: String
+    )
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension SpiralToolsRedactedMembershipError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolsRedactedMembershipError: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolsRedactedMembershipError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolsRedactedMembershipError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .StoreUnavailable(
+            reason: try FfiConverterString.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralToolsRedactedMembershipError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case let .StoreUnavailable(reason):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(reason, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolsRedactedMembershipError_lift(_ buf: RustBuffer) throws -> SpiralToolsRedactedMembershipError {
+    return try FfiConverterTypeSpiralToolsRedactedMembershipError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolsRedactedMembershipError_lower(_ value: SpiralToolsRedactedMembershipError) -> RustBuffer {
+    return FfiConverterTypeSpiralToolsRedactedMembershipError.lower(value)
+}
+
+
+/**
+ * One line of a gray row. Where `by_you`, the line says «You» and names no
+ * agent; elsewhere the agent is the sender's disambiguated name.
+ */
+
+public enum SpiralToolsRowLine: Equatable, Hashable {
+    
+    case turnedOn(byYou: Bool, tool: SpiralToolLabel
+    )
+    case turnedOff(byYou: Bool, tool: SpiralToolLabel
+    )
+    case turnedOffBySystem(tool: SpiralToolLabel
+    )
+    case languageChanged(byYou: Bool, from: String, to: String
+    )
+    case changed(byYou: Bool, tool: SpiralToolLabel
+    )
+    /**
+     * The agent's tools now; none is «turned all tools off».
+     */
+    case snapshot(tools: [SpiralToolLabel]
+    )
+    /**
+     * «updated its tools»: the event can't be read.
+     */
+    case updated
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralToolsRowLine: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralToolsRowLine: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolsRowLine
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralToolsRowLine {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .turnedOn(byYou: try FfiConverterBool.read(from: &buf), tool: try FfiConverterTypeSpiralToolLabel.read(from: &buf)
+        )
+        
+        case 2: return .turnedOff(byYou: try FfiConverterBool.read(from: &buf), tool: try FfiConverterTypeSpiralToolLabel.read(from: &buf)
+        )
+        
+        case 3: return .turnedOffBySystem(tool: try FfiConverterTypeSpiralToolLabel.read(from: &buf)
+        )
+        
+        case 4: return .languageChanged(byYou: try FfiConverterBool.read(from: &buf), from: try FfiConverterString.read(from: &buf), to: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .changed(byYou: try FfiConverterBool.read(from: &buf), tool: try FfiConverterTypeSpiralToolLabel.read(from: &buf)
+        )
+        
+        case 6: return .snapshot(tools: try FfiConverterSequenceTypeSpiralToolLabel.read(from: &buf)
+        )
+        
+        case 7: return .updated
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralToolsRowLine, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .turnedOn(byYou,tool):
+            writeInt(&buf, Int32(1))
+            FfiConverterBool.write(byYou, into: &buf)
+            FfiConverterTypeSpiralToolLabel.write(tool, into: &buf)
+            
+        
+        case let .turnedOff(byYou,tool):
+            writeInt(&buf, Int32(2))
+            FfiConverterBool.write(byYou, into: &buf)
+            FfiConverterTypeSpiralToolLabel.write(tool, into: &buf)
+            
+        
+        case let .turnedOffBySystem(tool):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypeSpiralToolLabel.write(tool, into: &buf)
+            
+        
+        case let .languageChanged(byYou,from,to):
+            writeInt(&buf, Int32(4))
+            FfiConverterBool.write(byYou, into: &buf)
+            FfiConverterString.write(from, into: &buf)
+            FfiConverterString.write(to, into: &buf)
+            
+        
+        case let .changed(byYou,tool):
+            writeInt(&buf, Int32(5))
+            FfiConverterBool.write(byYou, into: &buf)
+            FfiConverterTypeSpiralToolLabel.write(tool, into: &buf)
+            
+        
+        case let .snapshot(tools):
+            writeInt(&buf, Int32(6))
+            FfiConverterSequenceTypeSpiralToolLabel.write(tools, into: &buf)
+            
+        
+        case .updated:
+            writeInt(&buf, Int32(7))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolsRowLine_lift(_ buf: RustBuffer) throws -> SpiralToolsRowLine {
+    return try FfiConverterTypeSpiralToolsRowLine.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralToolsRowLine_lower(_ value: SpiralToolsRowLine) -> RustBuffer {
+    return FfiConverterTypeSpiralToolsRowLine.lower(value)
+}
+
+
+
+/**
+ * When a tool runs (`TriggerKind`).
+ */
+
+public enum SpiralTriggerKind: Equatable, Hashable {
+    
+    case onMessage(senderScope: SpiralAudienceScope
+    )
+    case onVoiceCall(speakerScope: SpiralAudienceScope
+    )
+    case unknown(kind: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralTriggerKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTriggerKind: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralTriggerKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTriggerKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .onMessage(senderScope: try FfiConverterTypeSpiralAudienceScope.read(from: &buf)
+        )
+        
+        case 2: return .onVoiceCall(speakerScope: try FfiConverterTypeSpiralAudienceScope.read(from: &buf)
+        )
+        
+        case 3: return .unknown(kind: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralTriggerKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .onMessage(senderScope):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeSpiralAudienceScope.write(senderScope, into: &buf)
+            
+        
+        case let .onVoiceCall(speakerScope):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeSpiralAudienceScope.write(speakerScope, into: &buf)
+            
+        
+        case let .unknown(kind):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(kind, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTriggerKind_lift(_ buf: RustBuffer) throws -> SpiralTriggerKind {
+    return try FfiConverterTypeSpiralTriggerKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTriggerKind_lower(_ value: SpiralTriggerKind) -> RustBuffer {
+    return FfiConverterTypeSpiralTriggerKind.lower(value)
+}
+
+
+
+/**
+ * What becomes of a write of this user's once its own event is back.
+ */
+
+public enum SpiralWriteOutcome: Equatable, Hashable {
+    
+    /**
+     * It was the first at its `seq` in room order: it counts. Nothing to do.
+     */
+    case landed
+    /**
+     * It lost its `seq` and what of it stands means the same on the new
+     * state: put `write` in its place among the pending writes, redact
+     * `redact_event_id`, then send `content_json` under `transaction_id`.
+     * Nothing is shown.
+     */
+    case resend(
+        /**
+         * What is sent, at the next `seq`, marked `is_resend`: the app's own
+         * `op_json` when the whole operation is sent again; when members a
+         * later write overrode were left out, the crate's encoding of the
+         * rest. Its `transaction_id` is the resend's, below.
+         */write: SpiralPendingWrite, 
+        /**
+         * The state with every write on the way and this one applied.
+         */echoStateJson: String, 
+        /**
+         * The action's `content`, compact JSON, to send as
+         * `com.spiral.app.action` exactly as it is: no mentions (the lost
+         * event already pinged them), and the lost event's own summary only
+         * when the whole operation is sent again.
+         */contentJson: String, 
+        /**
+         * The transaction ID to send `content_json` under, every try
+         * (`Room::send_raw_returning_event_id`'s `transaction_id`): derived
+         * from the lost event, so a try whose answer was lost, or a second
+         * answer for the same lost event, is one event at the server.
+         */transactionId: String, 
+        /**
+         * The lost event, to redact before the send.
+         */redactEventId: String
+    )
+    /**
+     * It lost its `seq`, or the post cut it, and is not sent again: tell the
+     * person their move didn't count; redact `redact_event_id`.
+     */
+    case refused(reason: SpiralResendRefusal, redactEventId: String
+    )
+    /**
+     * It lost its `seq`, and later writes of this user override every member
+     * of it; or the app had taken it back before its event returned
+     * (`settle_returned_write`), and the person was told then: drop it, show
+     * nothing, redact `redact_event_id`.
+     */
+    case superseded(redactEventId: String
+    )
+    /**
+     * An earlier event of the same write, under its transaction ID and
+     * `seq`, came first: a try sent again after the server had forgotten the
+     * ID made this second event. The write counts through the first, or is
+     * settled with it; this copy is no move: drop it, show nothing, redact
+     * `redact_event_id`.
+     */
+    case duplicate(redactEventId: String
+    )
+    /**
+     * No action by its ID is held, and none was cut: it was redacted (a lost
+     * one the app redacted included), or isn't absorbed yet. The write
+     * leaves; nothing is sent, shown or redacted.
+     */
+    case gone
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralWriteOutcome: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralWriteOutcome: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralWriteOutcome
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralWriteOutcome {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .landed
+        
+        case 2: return .resend(write: try FfiConverterTypeSpiralPendingWrite.read(from: &buf), echoStateJson: try FfiConverterString.read(from: &buf), contentJson: try FfiConverterString.read(from: &buf), transactionId: try FfiConverterString.read(from: &buf), redactEventId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .refused(reason: try FfiConverterTypeSpiralResendRefusal.read(from: &buf), redactEventId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .superseded(redactEventId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .duplicate(redactEventId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 6: return .gone
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralWriteOutcome, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .landed:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .resend(write,echoStateJson,contentJson,transactionId,redactEventId):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeSpiralPendingWrite.write(write, into: &buf)
+            FfiConverterString.write(echoStateJson, into: &buf)
+            FfiConverterString.write(contentJson, into: &buf)
+            FfiConverterString.write(transactionId, into: &buf)
+            FfiConverterString.write(redactEventId, into: &buf)
+            
+        
+        case let .refused(reason,redactEventId):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypeSpiralResendRefusal.write(reason, into: &buf)
+            FfiConverterString.write(redactEventId, into: &buf)
+            
+        
+        case let .superseded(redactEventId):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(redactEventId, into: &buf)
+            
+        
+        case let .duplicate(redactEventId):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(redactEventId, into: &buf)
+            
+        
+        case .gone:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralWriteOutcome_lift(_ buf: RustBuffer) throws -> SpiralWriteOutcome {
+    return try FfiConverterTypeSpiralWriteOutcome.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralWriteOutcome_lower(_ value: SpiralWriteOutcome) -> RustBuffer {
+    return FfiConverterTypeSpiralWriteOutcome.lower(value)
+}
+
+
+
+/**
+ * Why a write may not go out.
+ */
+public 
+enum SpiralWriteRefusal: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * The operation cannot be read, or holds a number other than an integer
+     * within ±(2^53 - 1).
+     */
+    case NotAnOperation
+    /**
+     * It writes into another user's namespace.
+     */
+    case NotOwner
+    /**
+     * Every reader's fold would stop at the budget before all of it, or
+     * something applied today, was applied.
+     */
+    case StateTooLarge
+    /**
+     * The post has as many actions as a reader keeps.
+     */
+    case TooManyActions
+    /**
+     * The post has used every `seq`, or the one given is none.
+     */
+    case SequenceExhausted
+    /**
+     * The summary is not a JSON object, nests deeper than 32 levels (the
+     * object itself is one), or breaks the number rule.
+     */
+    case NotASummary
+    /**
+     * The action is past the bound every reader holds it to.
+     */
+    case ActionTooLarge
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension SpiralWriteRefusal: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralWriteRefusal: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralWriteRefusal
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralWriteRefusal {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .NotAnOperation
+        case 2: return .NotOwner
+        case 3: return .StateTooLarge
+        case 4: return .TooManyActions
+        case 5: return .SequenceExhausted
+        case 6: return .NotASummary
+        case 7: return .ActionTooLarge
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralWriteRefusal, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .NotAnOperation:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .NotOwner:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .StateTooLarge:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .TooManyActions:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .SequenceExhausted:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .NotASummary:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .ActionTooLarge:
+            writeInt(&buf, Int32(7))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralWriteRefusal_lift(_ buf: RustBuffer) throws -> SpiralWriteRefusal {
+    return try FfiConverterTypeSpiralWriteRefusal.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralWriteRefusal_lower(_ value: SpiralWriteRefusal) -> RustBuffer {
+    return FfiConverterTypeSpiralWriteRefusal.lower(value)
+}
 
 
 public 
@@ -57930,6 +73168,430 @@ public func FfiConverterCallbackInterfaceSpaceServiceSpaceFiltersListener_lower(
 
 
 /**
+ * Writes an answer's value into the app's map, as the verdict says. Called
+ * under the cores' lock, so that no other step comes between the verdict and
+ * the write: it must be quick, must not throw and must not call the cores.
+ */
+public protocol SpiralAgentsAnswerWriter: AnyObject, Sendable {
+    
+    /**
+     * Follow the verdict.
+     */
+    func write(verdict: SpiralVerdict) 
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceSpiralAgentsAnswerWriter {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceSpiralAgentsAnswerWriter = UniffiVTableCallbackInterfaceSpiralAgentsAnswerWriter(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceSpiralAgentsAnswerWriter.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface SpiralAgentsAnswerWriter: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceSpiralAgentsAnswerWriter.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface SpiralAgentsAnswerWriter: handle missing in uniffiClone")
+            }
+        },
+        write: { (
+            uniffiHandle: UInt64,
+            verdict: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceSpiralAgentsAnswerWriter.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.write(
+                     verdict: try FfiConverterTypeSpiralVerdict_lift(verdict)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceSpiralAgentsAnswerWriter> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceSpiralAgentsAnswerWriter>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitSpiralAgentsAnswerWriter() {
+    uniffi_matrix_sdk_ffi_fn_init_callback_vtable_spiralagentsanswerwriter(UniffiCallbackInterfaceSpiralAgentsAnswerWriter.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceSpiralAgentsAnswerWriter {
+    fileprivate static let handleMap = UniffiHandleMap<SpiralAgentsAnswerWriter>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceSpiralAgentsAnswerWriter : FfiConverter {
+    typealias SwiftType = SpiralAgentsAnswerWriter
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralAgentsAnswerWriter_lift(_ handle: UInt64) throws -> SpiralAgentsAnswerWriter {
+    return try FfiConverterCallbackInterfaceSpiralAgentsAnswerWriter.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralAgentsAnswerWriter_lower(_ v: SpiralAgentsAnswerWriter) -> UInt64 {
+    return FfiConverterCallbackInterfaceSpiralAgentsAnswerWriter.lower(v)
+}
+
+
+
+
+/**
+ * Hears an Agents view.
+ */
+public protocol SpiralAgentsListener: AnyObject, Sendable {
+    
+    /**
+     * The view now; never the same value twice in a row.
+     */
+    func onUpdate(value: SpiralAgentsViewValue) 
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceSpiralAgentsListener {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceSpiralAgentsListener = UniffiVTableCallbackInterfaceSpiralAgentsListener(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceSpiralAgentsListener.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface SpiralAgentsListener: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceSpiralAgentsListener.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface SpiralAgentsListener: handle missing in uniffiClone")
+            }
+        },
+        onUpdate: { (
+            uniffiHandle: UInt64,
+            value: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceSpiralAgentsListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onUpdate(
+                     value: try FfiConverterTypeSpiralAgentsViewValue_lift(value)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceSpiralAgentsListener> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceSpiralAgentsListener>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitSpiralAgentsListener() {
+    uniffi_matrix_sdk_ffi_fn_init_callback_vtable_spiralagentslistener(UniffiCallbackInterfaceSpiralAgentsListener.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceSpiralAgentsListener {
+    fileprivate static let handleMap = UniffiHandleMap<SpiralAgentsListener>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceSpiralAgentsListener : FfiConverter {
+    typealias SwiftType = SpiralAgentsListener
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralAgentsListener_lift(_ handle: UInt64) throws -> SpiralAgentsListener {
+    return try FfiConverterCallbackInterfaceSpiralAgentsListener.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralAgentsListener_lower(_ v: SpiralAgentsListener) -> UInt64 {
+    return FfiConverterCallbackInterfaceSpiralAgentsListener.lower(v)
+}
+
+
+
+
+/**
+ * Writes the person's consent, as the server took it, into the app's map.
+ * Called under the cores' lock, as [`SpiralAgentsAnswerWriter`].
+ */
+public protocol SpiralConsentWriter: AnyObject, Sendable {
+    
+    /**
+     * Write it.
+     */
+    func write() 
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceSpiralConsentWriter {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceSpiralConsentWriter = UniffiVTableCallbackInterfaceSpiralConsentWriter(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceSpiralConsentWriter.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface SpiralConsentWriter: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceSpiralConsentWriter.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface SpiralConsentWriter: handle missing in uniffiClone")
+            }
+        },
+        write: { (
+            uniffiHandle: UInt64,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceSpiralConsentWriter.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.write(
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceSpiralConsentWriter> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceSpiralConsentWriter>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitSpiralConsentWriter() {
+    uniffi_matrix_sdk_ffi_fn_init_callback_vtable_spiralconsentwriter(UniffiCallbackInterfaceSpiralConsentWriter.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceSpiralConsentWriter {
+    fileprivate static let handleMap = UniffiHandleMap<SpiralConsentWriter>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceSpiralConsentWriter : FfiConverter {
+    typealias SwiftType = SpiralConsentWriter
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralConsentWriter_lift(_ handle: UInt64) throws -> SpiralConsentWriter {
+    return try FfiConverterCallbackInterfaceSpiralConsentWriter.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralConsentWriter_lower(_ v: SpiralConsentWriter) -> UInt64 {
+    return FfiConverterCallbackInterfaceSpiralConsentWriter.lower(v)
+}
+
+
+
+
+/**
  * Receives events of the requested types as they reach the room.
  */
 public protocol SpiralEventListener: AnyObject, Sendable {
@@ -58066,6 +73728,888 @@ public func FfiConverterCallbackInterfaceSpiralEventListener_lift(_ handle: UInt
 #endif
 public func FfiConverterCallbackInterfaceSpiralEventListener_lower(_ v: SpiralEventListener) -> UInt64 {
     return FfiConverterCallbackInterfaceSpiralEventListener.lower(v)
+}
+
+
+
+
+/**
+ * Turns a list's read into its answer, inside the step, with what the list
+ * holds then: nothing that came meanwhile is lost. Called under the cores'
+ * lock: it must be quick and pure, must not throw and must not call the
+ * cores.
+ */
+public protocol SpiralFeedListAnswerer: AnyObject, Sendable {
+    
+    /**
+     * The answer, given what the list holds; `held` is `None` before it was
+     * read.
+     */
+    func answer(held: SpiralFeedListValues?)  -> SpiralFeedListAnswer
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceSpiralFeedListAnswerer {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceSpiralFeedListAnswerer = UniffiVTableCallbackInterfaceSpiralFeedListAnswerer(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceSpiralFeedListAnswerer.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface SpiralFeedListAnswerer: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceSpiralFeedListAnswerer.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface SpiralFeedListAnswerer: handle missing in uniffiClone")
+            }
+        },
+        answer: { (
+            uniffiHandle: UInt64,
+            held: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> SpiralFeedListAnswer in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceSpiralFeedListAnswerer.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.answer(
+                     held: try FfiConverterOptionTypeSpiralFeedListValues.lift(held)
+                )
+            }
+
+            
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterTypeSpiralFeedListAnswer_lower($0) }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceSpiralFeedListAnswerer> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceSpiralFeedListAnswerer>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitSpiralFeedListAnswerer() {
+    uniffi_matrix_sdk_ffi_fn_init_callback_vtable_spiralfeedlistanswerer(UniffiCallbackInterfaceSpiralFeedListAnswerer.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceSpiralFeedListAnswerer {
+    fileprivate static let handleMap = UniffiHandleMap<SpiralFeedListAnswerer>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceSpiralFeedListAnswerer : FfiConverter {
+    typealias SwiftType = SpiralFeedListAnswerer
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralFeedListAnswerer_lift(_ handle: UInt64) throws -> SpiralFeedListAnswerer {
+    return try FfiConverterCallbackInterfaceSpiralFeedListAnswerer.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralFeedListAnswerer_lower(_ v: SpiralFeedListAnswerer) -> UInt64 {
+    return FfiConverterCallbackInterfaceSpiralFeedListAnswerer.lower(v)
+}
+
+
+
+
+/**
+ * Hears a feed view.
+ */
+public protocol SpiralFeedListener: AnyObject, Sendable {
+    
+    /**
+     * The view now; never the same value twice in a row.
+     */
+    func onUpdate(value: SpiralFeedViewValue) 
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceSpiralFeedListener {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceSpiralFeedListener = UniffiVTableCallbackInterfaceSpiralFeedListener(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceSpiralFeedListener.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface SpiralFeedListener: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceSpiralFeedListener.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface SpiralFeedListener: handle missing in uniffiClone")
+            }
+        },
+        onUpdate: { (
+            uniffiHandle: UInt64,
+            value: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceSpiralFeedListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onUpdate(
+                     value: try FfiConverterTypeSpiralFeedViewValue_lift(value)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceSpiralFeedListener> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceSpiralFeedListener>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitSpiralFeedListener() {
+    uniffi_matrix_sdk_ffi_fn_init_callback_vtable_spiralfeedlistener(UniffiCallbackInterfaceSpiralFeedListener.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceSpiralFeedListener {
+    fileprivate static let handleMap = UniffiHandleMap<SpiralFeedListener>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceSpiralFeedListener : FfiConverter {
+    typealias SwiftType = SpiralFeedListener
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralFeedListener_lift(_ handle: UInt64) throws -> SpiralFeedListener {
+    return try FfiConverterCallbackInterfaceSpiralFeedListener.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralFeedListener_lower(_ v: SpiralFeedListener) -> UInt64 {
+    return FfiConverterCallbackInterfaceSpiralFeedListener.lower(v)
+}
+
+
+
+
+/**
+ * Writes an own edit into the app's map, as told. Called under the cores'
+ * lock, as [`SpiralAgentsAnswerWriter`].
+ */
+public protocol SpiralOwnEditWriter: AnyObject, Sendable {
+    
+    /**
+     * Write the edit where told.
+     */
+    func write(edit: SpiralOwnEdit) 
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceSpiralOwnEditWriter {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceSpiralOwnEditWriter = UniffiVTableCallbackInterfaceSpiralOwnEditWriter(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceSpiralOwnEditWriter.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface SpiralOwnEditWriter: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceSpiralOwnEditWriter.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface SpiralOwnEditWriter: handle missing in uniffiClone")
+            }
+        },
+        write: { (
+            uniffiHandle: UInt64,
+            edit: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceSpiralOwnEditWriter.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.write(
+                     edit: try FfiConverterTypeSpiralOwnEdit_lift(edit)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceSpiralOwnEditWriter> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceSpiralOwnEditWriter>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitSpiralOwnEditWriter() {
+    uniffi_matrix_sdk_ffi_fn_init_callback_vtable_spiralowneditwriter(UniffiCallbackInterfaceSpiralOwnEditWriter.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceSpiralOwnEditWriter {
+    fileprivate static let handleMap = UniffiHandleMap<SpiralOwnEditWriter>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceSpiralOwnEditWriter : FfiConverter {
+    typealias SwiftType = SpiralOwnEditWriter
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralOwnEditWriter_lift(_ handle: UInt64) throws -> SpiralOwnEditWriter {
+    return try FfiConverterCallbackInterfaceSpiralOwnEditWriter.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralOwnEditWriter_lower(_ v: SpiralOwnEditWriter) -> UInt64 {
+    return FfiConverterCallbackInterfaceSpiralOwnEditWriter.lower(v)
+}
+
+
+
+
+/**
+ * Writes the person's own write into the app's map. Called under the cores'
+ * lock, as [`SpiralAgentsAnswerWriter`], and only when a value is held.
+ */
+public protocol SpiralOwnWriteWriter: AnyObject, Sendable {
+    
+    /**
+     * Write it.
+     */
+    func write() 
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceSpiralOwnWriteWriter {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceSpiralOwnWriteWriter = UniffiVTableCallbackInterfaceSpiralOwnWriteWriter(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceSpiralOwnWriteWriter.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface SpiralOwnWriteWriter: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceSpiralOwnWriteWriter.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface SpiralOwnWriteWriter: handle missing in uniffiClone")
+            }
+        },
+        write: { (
+            uniffiHandle: UInt64,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceSpiralOwnWriteWriter.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.write(
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceSpiralOwnWriteWriter> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceSpiralOwnWriteWriter>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitSpiralOwnWriteWriter() {
+    uniffi_matrix_sdk_ffi_fn_init_callback_vtable_spiralownwritewriter(UniffiCallbackInterfaceSpiralOwnWriteWriter.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceSpiralOwnWriteWriter {
+    fileprivate static let handleMap = UniffiHandleMap<SpiralOwnWriteWriter>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceSpiralOwnWriteWriter : FfiConverter {
+    typealias SwiftType = SpiralOwnWriteWriter
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralOwnWriteWriter_lift(_ handle: UInt64) throws -> SpiralOwnWriteWriter {
+    return try FfiConverterCallbackInterfaceSpiralOwnWriteWriter.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralOwnWriteWriter_lower(_ v: SpiralOwnWriteWriter) -> UInt64 {
+    return FfiConverterCallbackInterfaceSpiralOwnWriteWriter.lower(v)
+}
+
+
+
+
+/**
+ * Where the app performs what the cores ask for. Called from the session's
+ * task, never under the cores' lock. Implementations must not throw: a
+ * batch whose call fails is lost.
+ */
+public protocol SpiralPlatformEffects: AnyObject, Sendable {
+    
+    /**
+     * Reads and sends for the feed, in order. Every ticket is answered once,
+     * also when the request was cancelled.
+     */
+    func onFeedEffects(effects: [SpiralFeedEffect]) 
+    
+    /**
+     * Reads and waits for the Agents tab, in order.
+     */
+    func onAgentsEffects(effects: [SpiralAgentsEffect]) 
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceSpiralPlatformEffects {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceSpiralPlatformEffects = UniffiVTableCallbackInterfaceSpiralPlatformEffects(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceSpiralPlatformEffects.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface SpiralPlatformEffects: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceSpiralPlatformEffects.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface SpiralPlatformEffects: handle missing in uniffiClone")
+            }
+        },
+        onFeedEffects: { (
+            uniffiHandle: UInt64,
+            effects: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceSpiralPlatformEffects.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onFeedEffects(
+                     effects: try FfiConverterSequenceTypeSpiralFeedEffect.lift(effects)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        onAgentsEffects: { (
+            uniffiHandle: UInt64,
+            effects: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceSpiralPlatformEffects.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onAgentsEffects(
+                     effects: try FfiConverterSequenceTypeSpiralAgentsEffect.lift(effects)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceSpiralPlatformEffects> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceSpiralPlatformEffects>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitSpiralPlatformEffects() {
+    uniffi_matrix_sdk_ffi_fn_init_callback_vtable_spiralplatformeffects(UniffiCallbackInterfaceSpiralPlatformEffects.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceSpiralPlatformEffects {
+    fileprivate static let handleMap = UniffiHandleMap<SpiralPlatformEffects>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceSpiralPlatformEffects : FfiConverter {
+    typealias SwiftType = SpiralPlatformEffects
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralPlatformEffects_lift(_ handle: UInt64) throws -> SpiralPlatformEffects {
+    return try FfiConverterCallbackInterfaceSpiralPlatformEffects.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralPlatformEffects_lower(_ v: SpiralPlatformEffects) -> UInt64 {
+    return FfiConverterCallbackInterfaceSpiralPlatformEffects.lower(v)
+}
+
+
+
+
+/**
+ * Hears the connection's state.
+ */
+public protocol SpiralSyncStateListener: AnyObject, Sendable {
+    
+    /**
+     * The state now; the same state is not told twice in a row.
+     */
+    func onUpdate(state: SpiralSyncState) 
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceSpiralSyncStateListener {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceSpiralSyncStateListener = UniffiVTableCallbackInterfaceSpiralSyncStateListener(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceSpiralSyncStateListener.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface SpiralSyncStateListener: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceSpiralSyncStateListener.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface SpiralSyncStateListener: handle missing in uniffiClone")
+            }
+        },
+        onUpdate: { (
+            uniffiHandle: UInt64,
+            state: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceSpiralSyncStateListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onUpdate(
+                     state: try FfiConverterTypeSpiralSyncState_lift(state)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceSpiralSyncStateListener> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceSpiralSyncStateListener>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitSpiralSyncStateListener() {
+    uniffi_matrix_sdk_ffi_fn_init_callback_vtable_spiralsyncstatelistener(UniffiCallbackInterfaceSpiralSyncStateListener.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceSpiralSyncStateListener {
+    fileprivate static let handleMap = UniffiHandleMap<SpiralSyncStateListener>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceSpiralSyncStateListener : FfiConverter {
+    typealias SwiftType = SpiralSyncStateListener
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralSyncStateListener_lift(_ handle: UInt64) throws -> SpiralSyncStateListener {
+    return try FfiConverterCallbackInterfaceSpiralSyncStateListener.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralSyncStateListener_lower(_ v: SpiralSyncStateListener) -> UInt64 {
+    return FfiConverterCallbackInterfaceSpiralSyncStateListener.lower(v)
 }
 
 
@@ -60001,6 +76545,30 @@ fileprivate struct FfiConverterOptionUInt64: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionInt64: FfiConverterRustBuffer {
+    typealias SwiftType = Int64?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterInt64.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterInt64.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionDouble: FfiConverterRustBuffer {
     typealias SwiftType = Double?
 
@@ -61081,6 +77649,510 @@ fileprivate struct FfiConverterOptionTypeSpaceRoom: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeSpiralAppActionNotification: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAppActionNotification?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAppActionNotification.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAppActionNotification.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralAppPostSummary: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAppPostSummary?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAppPostSummary.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAppPostSummary.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralCatalogStill: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCatalogStill?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralCatalogStill.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralCatalogStill.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralCommentValues: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCommentValues?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralCommentValues.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralCommentValues.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralFeedListValues: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralFeedListValues?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralFeedListValues.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralFeedListValues.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralFeedListView: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralFeedListView?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralFeedListView.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralFeedListView.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralLatestEventToolsRow: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralLatestEventToolsRow?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralLatestEventToolsRow.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralLatestEventToolsRow.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralLivePostMarker: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralLivePostMarker?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralLivePostMarker.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralLivePostMarker.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralMoveLine: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralMoveLine?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralMoveLine.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralMoveLine.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralMoveSender: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralMoveSender?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralMoveSender.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralMoveSender.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralParsedAction: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralParsedAction?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralParsedAction.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralParsedAction.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralPostManifest: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPostManifest?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralPostManifest.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralPostManifest.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralPostOrigin: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPostOrigin?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralPostOrigin.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralPostOrigin.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralPostValues: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPostValues?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralPostValues.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralPostValues.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralRedaction: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralRedaction?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralRedaction.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralRedaction.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralReturnedWrite: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralReturnedWrite?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralReturnedWrite.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralReturnedWrite.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralRoomTools: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralRoomTools?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralRoomTools.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralRoomTools.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralToolForm: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolForm?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralToolForm.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralToolForm.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralToolsCatalog: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolsCatalog?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralToolsCatalog.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralToolsCatalog.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralToolsRow: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolsRow?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralToolsRow.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralToolsRow.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralWriteStart: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralWriteStart?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralWriteStart.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralWriteStart.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeSuccessorRoom: FfiConverterRustBuffer {
     typealias SwiftType = SuccessorRoom?
 
@@ -61825,6 +78897,174 @@ fileprivate struct FfiConverterOptionTypeRtcCallIntent: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeSpiralAudienceScope: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAudienceScope?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAudienceScope.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAudienceScope.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralSyncStatus: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralSyncStatus?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralSyncStatus.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralSyncStatus.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralToolKind: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolKind?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralToolKind.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralToolKind.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralToolMoment: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolMoment?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralToolMoment.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralToolMoment.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralToolParams: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolParams?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralToolParams.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralToolParams.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralToolRowSubtitle: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralToolRowSubtitle?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralToolRowSubtitle.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralToolRowSubtitle.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralTriggerKind: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralTriggerKind?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralTriggerKind.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralTriggerKind.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeTimelineItemContent: FfiConverterRustBuffer {
     typealias SwiftType = TimelineItemContent?
 
@@ -62113,6 +79353,30 @@ fileprivate struct FfiConverterOptionSequenceTypeRoomMember: FfiConverterRustBuf
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionSequenceTypeSpiralCatalogItem: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCatalogItem]?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterSequenceTypeSpiralCatalogItem.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterSequenceTypeSpiralCatalogItem.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionSequenceTypeAction: FfiConverterRustBuffer {
     typealias SwiftType = [Action]?
 
@@ -62177,6 +79441,30 @@ fileprivate struct FfiConverterOptionSequenceTypeRtcTransport: FfiConverterRustB
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterSequenceTypeRtcTransport.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionSequenceTypeSpiralPostCapability: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralPostCapability]?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterSequenceTypeSpiralPostCapability.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterSequenceTypeSpiralPostCapability.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -62274,6 +79562,31 @@ fileprivate struct FfiConverterSequenceUInt16: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterUInt16.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceUInt32: FfiConverterRustBuffer {
+    typealias SwiftType = [UInt32]
+
+    public static func write(_ value: [UInt32], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterUInt32.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UInt32] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [UInt32]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterUInt32.read(from: &buf))
         }
         return seq
     }
@@ -62399,6 +79712,31 @@ fileprivate struct FfiConverterSequenceTypeSessionVerificationEmoji: FfiConverte
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeSessionVerificationEmoji.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralToolsTimelineEvent: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralToolsTimelineEvent]
+
+    public static func write(_ value: [SpiralToolsTimelineEvent], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralToolsTimelineEvent.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralToolsTimelineEvent] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralToolsTimelineEvent]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralToolsTimelineEvent.read(from: &buf))
         }
         return seq
     }
@@ -62982,6 +80320,131 @@ fileprivate struct FfiConverterSequenceTypeSpaceRoom: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeSpiralActionRef: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralActionRef]
+
+    public static func write(_ value: [SpiralActionRef], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralActionRef.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralActionRef] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralActionRef]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralActionRef.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCatalogItem: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCatalogItem]
+
+    public static func write(_ value: [SpiralCatalogItem], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCatalogItem.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCatalogItem] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCatalogItem]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCatalogItem.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCatalogLanguage: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCatalogLanguage]
+
+    public static func write(_ value: [SpiralCatalogLanguage], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCatalogLanguage.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCatalogLanguage] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCatalogLanguage]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCatalogLanguage.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCatalogSection: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCatalogSection]
+
+    public static func write(_ value: [SpiralCatalogSection], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCatalogSection.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCatalogSection] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCatalogSection]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCatalogSection.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCommentValues: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCommentValues]
+
+    public static func write(_ value: [SpiralCommentValues], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCommentValues.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCommentValues] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCommentValues]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCommentValues.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeSpiralObservedEvent: FfiConverterRustBuffer {
     typealias SwiftType = [SpiralObservedEvent]
 
@@ -62999,6 +80462,306 @@ fileprivate struct FfiConverterSequenceTypeSpiralObservedEvent: FfiConverterRust
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeSpiralObservedEvent.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralPendingComment: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralPendingComment]
+
+    public static func write(_ value: [SpiralPendingComment], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralPendingComment.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralPendingComment] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralPendingComment]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralPendingComment.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralPendingPost: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralPendingPost]
+
+    public static func write(_ value: [SpiralPendingPost], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralPendingPost.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralPendingPost] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralPendingPost]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralPendingPost.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralPendingWrite: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralPendingWrite]
+
+    public static func write(_ value: [SpiralPendingWrite], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralPendingWrite.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralPendingWrite] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralPendingWrite]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralPendingWrite.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralPostAgentDm: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralPostAgentDm]
+
+    public static func write(_ value: [SpiralPostAgentDm], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralPostAgentDm.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralPostAgentDm] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralPostAgentDm]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralPostAgentDm.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralPostValues: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralPostValues]
+
+    public static func write(_ value: [SpiralPostValues], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralPostValues.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralPostValues] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralPostValues]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralPostValues.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralPublicTool: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralPublicTool]
+
+    public static func write(_ value: [SpiralPublicTool], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralPublicTool.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralPublicTool] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralPublicTool]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralPublicTool.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralRequestMember: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralRequestMember]
+
+    public static func write(_ value: [SpiralRequestMember], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralRequestMember.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralRequestMember] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralRequestMember]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralRequestMember.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralRoomTool: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralRoomTool]
+
+    public static func write(_ value: [SpiralRoomTool], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralRoomTool.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralRoomTool] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralRoomTool]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralRoomTool.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralRoomToolsAgent: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralRoomToolsAgent]
+
+    public static func write(_ value: [SpiralRoomToolsAgent], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralRoomToolsAgent.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralRoomToolsAgent] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralRoomToolsAgent]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralRoomToolsAgent.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralToolLabel: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralToolLabel]
+
+    public static func write(_ value: [SpiralToolLabel], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralToolLabel.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralToolLabel] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralToolLabel]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralToolLabel.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralToolsBannerItem: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralToolsBannerItem]
+
+    public static func write(_ value: [SpiralToolsBannerItem], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralToolsBannerItem.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralToolsBannerItem] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralToolsBannerItem]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralToolsBannerItem.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralToolsSeedAgent: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralToolsSeedAgent]
+
+    public static func write(_ value: [SpiralToolsSeedAgent], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralToolsSeedAgent.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralToolsSeedAgent] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralToolsSeedAgent]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralToolsSeedAgent.read(from: &buf))
         }
         return seq
     }
@@ -63649,6 +81412,181 @@ fileprivate struct FfiConverterSequenceTypeSpaceListUpdate: FfiConverterRustBuff
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeSpaceListUpdate.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralAgentsEffect: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralAgentsEffect]
+
+    public static func write(_ value: [SpiralAgentsEffect], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralAgentsEffect.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralAgentsEffect] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralAgentsEffect]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralAgentsEffect.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCatalogFact: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCatalogFact]
+
+    public static func write(_ value: [SpiralCatalogFact], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCatalogFact.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCatalogFact] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCatalogFact]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCatalogFact.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralFeedEffect: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralFeedEffect]
+
+    public static func write(_ value: [SpiralFeedEffect], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralFeedEffect.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralFeedEffect] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralFeedEffect]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralFeedEffect.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralPostCapability: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralPostCapability]
+
+    public static func write(_ value: [SpiralPostCapability], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralPostCapability.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralPostCapability] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralPostCapability]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralPostCapability.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralToolFormScope: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralToolFormScope]
+
+    public static func write(_ value: [SpiralToolFormScope], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralToolFormScope.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralToolFormScope] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralToolFormScope]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralToolFormScope.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralToolKind: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralToolKind]
+
+    public static func write(_ value: [SpiralToolKind], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralToolKind.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralToolKind] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralToolKind]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralToolKind.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralToolsRowLine: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralToolsRowLine]
+
+    public static func write(_ value: [SpiralToolsRowLine], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralToolsRowLine.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralToolsRowLine] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralToolsRowLine]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralToolsRowLine.read(from: &buf))
         }
         return seq
     }
@@ -64416,6 +82354,1366 @@ public func parseMatrixEntityFrom(uri: String) -> MatrixEntity?  {
 })
 }
 /**
+ * The push of a raw, decrypted event for `receiver_id`: only an event every
+ * reader takes as an action of the post it names, whose `m.mentions` names
+ * them. Known limit: it reads this one event, so it can't tell an action
+ * the fold drops (D18: an earlier action claimed its `seq`); a same-`seq`
+ * action that loses can still raise one «your move» push. Both apps push
+ * this way, so the rule is the same on both phones.
+ */
+public func spiralActionNotification(rawEvent: String, receiverId: String, language: String) -> SpiralAppActionNotification?  {
+    return try!  FfiConverterOptionTypeSpiralAppActionNotification.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_action_notification(
+        FfiConverterString.lower(rawEvent),
+        FfiConverterString.lower(receiverId),
+        FfiConverterString.lower(language),uniffiCallStatus
+    )
+})
+}
+/**
+ * The post an action is of: where the app routes it. `None` for anything that
+ * is not an action of that post.
+ */
+public func spiralActionPostId(rawEvent: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_action_post_id(
+        FfiConverterString.lower(rawEvent),uniffiCallStatus
+    )
+})
+}
+/**
+ * The `content` of an action, compact JSON, to send as
+ * `com.spiral.app.action`. The summary's line is cut as every reader cuts it;
+ * mentions past what a reader counts are left out.
+ */
+public func spiralBuildAction(postId: String, opJson: String, seq: UInt32, summaryJson: String?, mentions: [String])throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSpiralWriteRefusal_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_build_action(
+        FfiConverterString.lower(postId),
+        FfiConverterString.lower(opJson),
+        FfiConverterUInt32.lower(seq),
+        FfiConverterOptionString.lower(summaryJson),
+        FfiConverterSequenceString.lower(mentions),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether `raw_event` is a lost write its own sender redacted: a redacted
+ * action or `m.room.encrypted` whose redaction, by its own sender, names it
+ * and carries `spiral_lost_write_redaction_reason()`. The timeline filter
+ * shows no row for such an event (it also hides every redacted action, as
+ * an action, whoever redacted it). For the shared vectors: the apps add no
+ * filter of their own.
+ */
+public func spiralIsLostWriteRedaction(rawEvent: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_is_lost_write_redaction(
+        FfiConverterString.lower(rawEvent),uniffiCallStatus
+    )
+})
+}
+/**
+ * The reason the app gives `Room::redact` for every lost write's redaction
+ * (`redact_event_id` of `SpiralWriteOutcome::{Resend, Refused, Superseded}`),
+ * and for nothing else: with it, a device that meets the event already
+ * redacted, as an `m.room.encrypted` with nothing left, shows no row for it.
+ */
+public func spiralLostWriteRedactionReason() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_lost_write_redaction_reason(uniffiCallStatus
+    )
+})
+}
+/**
+ * A raw, decrypted event read as an action of the post `post_id`, or none if
+ * no reader takes it as one (W9 § 6.1, the number rule included).
+ */
+public func spiralParseAction(rawEvent: String, postId: String) -> SpiralParsedAction?  {
+    return try!  FfiConverterOptionTypeSpiralParsedAction.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_parse_action(
+        FfiConverterString.lower(rawEvent),
+        FfiConverterString.lower(postId),uniffiCallStatus
+    )
+})
+}
+/**
+ * The most a post's artifact may weigh, in bytes: 2 MiB.
+ */
+public func spiralPostArtifactMaxBytes() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_artifact_max_bytes(uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether a reader opens a post's artifact whose packed container has
+ * `byte_count` bytes: up to and including [`spiral_post_artifact_max_bytes`].
+ * The packed container is the bytes the post's digest is of, unencrypted: as
+ * a publisher packs it before encrypting and uploading, as a reader holds it
+ * after the download and decryption. A publisher refuses before the upload
+ * what this refuses.
+ */
+public func spiralPostArtifactOpens(byteCount: UInt64) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_artifact_opens(
+        FfiConverterUInt64.lower(byteCount),uniffiCallStatus
+    )
+})
+}
+/**
+ * A post's shared writes: ten at once, then one per 300 ms.
+ */
+public func spiralPostWriteBucket() -> SpiralTokenBucket  {
+    return try!  FfiConverterTypeSpiralTokenBucket_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_write_bucket(uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether a state the app keeps for itself is within the budget a post's
+ * state is held to. `false` for what is not JSON.
+ */
+public func spiralPrivateStateFits(stateJson: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_private_state_fits(
+        FfiConverterString.lower(stateJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The redaction this event is, if it is a redacted action or a redacted
+ * `m.room.encrypted`: an event to hand to every post's `absorb`, and to keep
+ * for posts that open later.
+ */
+public func spiralRedaction(rawEvent: String) -> SpiralRedaction?  {
+    return try!  FfiConverterOptionTypeSpiralRedaction.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_redaction(
+        FfiConverterString.lower(rawEvent),uniffiCallStatus
+    )
+})
+}
+/**
+ * The room list's line of one raw, decrypted event: the move's own
+ * `summary.line` for a reader of `language` (the app's push language), as
+ * [`Room::spiral_latest_move_line`] picks it. `None` when the event is no
+ * action every reader takes as one, or has no non-blank line. For the shared
+ * vectors (`room-list-line-vectors.json`).
+ */
+public func spiralRoomListMoveLine(rawEvent: String, language: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_room_list_move_line(
+        FfiConverterString.lower(rawEvent),
+        FfiConverterString.lower(language),uniffiCallStatus
+    )
+})
+}
+/**
+ * How long a post's write may take to send, in seconds, counted from the
+ * host's start on it (`SpiralWriteStart`): 29 s, before the shell's bridge
+ * gives up at 30 s. `Room::send_raw_returning_event_id` answers within it;
+ * each app reads it from here for its own waits on a write, never writing it
+ * down.
+ */
+public func spiralWriteSendBoundS() -> Double  {
+    return try!  FfiConverterDouble.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_write_send_bound_s(uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether a file fetched from the catalogue, a module or a still, is the
+ * one its index describes: its SHA-256 is `expected` (hex, case aside). A
+ * file that isn't is treated as missing: a grey still, Send off.
+ */
+public func spiralCatalogDigestMatches(bytes: Data, expected: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_catalog_digest_matches(
+        FfiConverterData.lower(bytes),
+        FfiConverterString.lower(expected),uniffiCallStatus
+    )
+})
+}
+/**
+ * The most `index.json`, or the titles kept from it, may weigh, in bytes:
+ * the fetcher can stop its download here. `spiral_catalog_parse` refuses
+ * anything larger as `Unreadable`.
+ */
+public func spiralCatalogMaxBytes() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_catalog_max_bytes(uniffiCallStatus
+    )
+})
+}
+/**
+ * Read `index.json` for a reader of `languages`: the app's resolved
+ * locales, filtered to the localizations it ships, in the reader's order
+ * of preference (iOS's `Bundle.preferredLocalizations`; Android's AppCompat
+ * list, or the adjusted default one, filtered the same way). `uk-UA` reads
+ * as `uk`. A title, a description and an ask are in the first of them the
+ * template has, else English, else Ukrainian (the catalogue's base), else
+ * any: Rust adds `en`, then `uk`, itself, so the app passes neither unless
+ * the reader chose it.
+ *
+ * `NewerFormat` asks for an update; `Unreadable` is a failed load, as a
+ * failed fetch is. Nothing inside fails the catalogue: an item that can't
+ * be read is left out, a fact this build doesn't know is skipped, and a
+ * template for a newer runtime resolves as `NeedsNewerApp`.
+ */
+public func spiralCatalogParse(indexJson: String, languages: [String])throws  -> SpiralCatalog  {
+    return try  FfiConverterTypeSpiralCatalog_lift(try rustCallWithError(FfiConverterTypeSpiralCatalogRefusal_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_catalog_parse(
+        FfiConverterString.lower(indexJson),
+        FfiConverterSequenceString.lower(languages),uniffiCallStatus
+    )
+})
+}
+/**
+ * The card title of a post published from the catalogue (`app_id`
+ * `tpl-<id>`), in the reader's `languages` as `spiral_catalog_parse` reads
+ * them, from `stored_titles_json` (the last `titles_json()` kept). `None`
+ * for any other post, a template the kept titles don't name, or nothing
+ * readable kept: the post's own title stands.
+ */
+public func spiralCatalogTemplateTitle(storedTitlesJson: String, appId: String, languages: [String]) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_catalog_template_title(
+        FfiConverterString.lower(storedTitlesJson),
+        FfiConverterString.lower(appId),
+        FfiConverterSequenceString.lower(languages),uniffiCallStatus
+    )
+})
+}
+/**
+ * What the room and the device say of the chat's call translation. Off is
+ * `is_enabled` false with an empty language. Languages are read trimmed, and
+ * a blank one is none: a tool armed with a blank language reads as no tool,
+ * a blank listening language as none. `agent_id` is the picked own agent, if
+ * any. The read's agent: the pick if it is an own agent in the room with a
+ * live translation armed; else an own agent in the room with one; else the
+ * pick if it is an own agent in the room; else the first own agent. An armed
+ * own tool is never hidden from the screen, and a store can arm for the agent
+ * read.
+ */
+public func spiralCallTranslationRead(roomTools: SpiralRoomTools, agentId: String?, listenLanguage: String?) -> SpiralCallTranslationTool  {
+    return try!  FfiConverterTypeSpiralCallTranslationTool_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_translation_read(
+        FfiConverterTypeSpiralRoomTools_lower(roomTools),
+        FfiConverterOptionString.lower(agentId),
+        FfiConverterOptionString.lower(listenLanguage),uniffiCallStatus
+    )
+})
+}
+/**
+ * The row of somebody else's tool.
+ */
+public func spiralOthersToolRow(tool: SpiralRoomTool) -> SpiralToolRow  {
+    return try!  FfiConverterTypeSpiralToolRow_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_others_tool_row(
+        FfiConverterTypeSpiralRoomTool_lower(tool),uniffiCallStatus
+    )
+})
+}
+/**
+ * The row of a tool of one of the person's own agents. `available_tool_kinds`
+ * is that agent's catalogue's, `None` while it isn't read: a catalogue not
+ * read never makes a row unavailable.
+ */
+public func spiralOwnToolRow(tool: SpiralRoomTool, availableToolKinds: [String]?) -> SpiralToolRow  {
+    return try!  FfiConverterTypeSpiralToolRow_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_own_tool_row(
+        FfiConverterTypeSpiralRoomTool_lower(tool),
+        FfiConverterOptionSequenceString.lower(availableToolKinds),uniffiCallStatus
+    )
+})
+}
+/**
+ * Read the body of `GET /rooms/{room}/tools`; `None` if it isn't the read.
+ */
+public func spiralRoomToolsParse(body: String) -> SpiralRoomTools?  {
+    return try!  FfiConverterOptionTypeSpiralRoomTools.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_room_tools_parse(
+        FfiConverterString.lower(body),uniffiCallStatus
+    )
+})
+}
+/**
+ * The body of `POST /agents/{id}/rooms/{room}/tools`; `replaces_tool_id`
+ * makes it an edit.
+ */
+public func spiralToolArmBody(params: SpiralToolParams, trigger: SpiralTriggerKind, replacesToolId: String?) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_arm_body(
+        FfiConverterTypeSpiralToolParams_lower(params),
+        FfiConverterTypeSpiralTriggerKind_lower(trigger),
+        FfiConverterOptionString.lower(replacesToolId),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether «Turn on» or «Save» is enabled.
+ */
+public func spiralToolFormCanSubmit(form: SpiralToolForm, isSubmitting: Bool) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_form_can_submit(
+        FfiConverterTypeSpiralToolForm_lower(form),
+        FfiConverterBool.lower(isSubmitting),uniffiCallStatus
+    )
+})
+}
+/**
+ * The form of an armed tool; `None` when it isn't editable: its kind,
+ * trigger or scope is newer than this build or can't be read. Such a tool is
+ * only turned off.
+ */
+public func spiralToolFormForEdit(params: SpiralToolParams, trigger: SpiralTriggerKind) -> SpiralToolForm?  {
+    return try!  FfiConverterOptionTypeSpiralToolForm.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_form_for_edit(
+        FfiConverterTypeSpiralToolParams_lower(params),
+        FfiConverterTypeSpiralTriggerKind_lower(trigger),uniffiCallStatus
+    )
+})
+}
+/**
+ * A new tool's form.
+ */
+public func spiralToolFormNew(kind: SpiralToolKind) -> SpiralToolForm  {
+    return try!  FfiConverterTypeSpiralToolForm_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_form_new(
+        FfiConverterTypeSpiralToolKind_lower(kind),uniffiCallStatus
+    )
+})
+}
+/**
+ * The choices of «Who» while `current` is chosen.
+ */
+public func spiralToolFormOfferedScopes(current: SpiralToolFormScope) -> [SpiralToolFormScope]  {
+    return try!  FfiConverterSequenceTypeSpiralToolFormScope.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_form_offered_scopes(
+        FfiConverterTypeSpiralToolFormScope_lower(current),uniffiCallStatus
+    )
+})
+}
+/**
+ * What the form sends as `params`, trimmed.
+ */
+public func spiralToolFormParams(form: SpiralToolForm) -> SpiralToolParams  {
+    return try!  FfiConverterTypeSpiralToolParams_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_form_params(
+        FfiConverterTypeSpiralToolForm_lower(form),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether a choice of «Who» takes people: the form shows its people row.
+ */
+public func spiralToolFormScopeNeedsMembers(scope: SpiralToolFormScope) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_form_scope_needs_members(
+        FfiConverterTypeSpiralToolFormScope_lower(scope),uniffiCallStatus
+    )
+})
+}
+/**
+ * What the form sends as `trigger`; a call tool's is `anyone`.
+ */
+public func spiralToolFormTrigger(form: SpiralToolForm) -> SpiralTriggerKind  {
+    return try!  FfiConverterTypeSpiralTriggerKind_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_form_trigger(
+        FfiConverterTypeSpiralToolForm_lower(form),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether an armed tool may be edited here.
+ */
+public func spiralToolIsEditable(params: SpiralToolParams, trigger: SpiralTriggerKind) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_is_editable(
+        FfiConverterTypeSpiralToolParams_lower(params),
+        FfiConverterTypeSpiralTriggerKind_lower(trigger),uniffiCallStatus
+    )
+})
+}
+/**
+ * The kind of a wire tag; `None` for one newer than this build.
+ */
+public func spiralToolKindFromWire(wire: String) -> SpiralToolKind?  {
+    return try!  FfiConverterOptionTypeSpiralToolKind.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_kind_from_wire(
+        FfiConverterString.lower(wire),uniffiCallStatus
+    )
+})
+}
+/**
+ * When a tool of the kind runs.
+ */
+public func spiralToolKindMoment(kind: SpiralToolKind) -> SpiralToolMoment  {
+    return try!  FfiConverterTypeSpiralToolMoment_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_kind_moment(
+        FfiConverterTypeSpiralToolKind_lower(kind),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether the kind's form asks for an instruction.
+ */
+public func spiralToolKindNeedsInstruction(kind: SpiralToolKind) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_kind_needs_instruction(
+        FfiConverterTypeSpiralToolKind_lower(kind),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether the kind's form asks for a language.
+ */
+public func spiralToolKindNeedsLanguage(kind: SpiralToolKind) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_kind_needs_language(
+        FfiConverterTypeSpiralToolKind_lower(kind),uniffiCallStatus
+    )
+})
+}
+/**
+ * The kind's wire tag (`live_translate`).
+ */
+public func spiralToolKindWire(kind: SpiralToolKind) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_kind_wire(
+        FfiConverterTypeSpiralToolKind_lower(kind),uniffiCallStatus
+    )
+})
+}
+/**
+ * Every kind this build knows, in the catalogue's order.
+ */
+public func spiralToolKinds() -> [SpiralToolKind]  {
+    return try!  FfiConverterSequenceTypeSpiralToolKind.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_kinds(uniffiCallStatus
+    )
+})
+}
+/**
+ * A moment's wire tag (`on_message`, `on_voice_call`).
+ */
+public func spiralToolMomentWire(moment: SpiralToolMoment) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_moment_wire(
+        FfiConverterTypeSpiralToolMoment_lower(moment),uniffiCallStatus
+    )
+})
+}
+/**
+ * What the catalogue's `available_tool_kinds` offers.
+ */
+public func spiralToolOffer(availableToolKinds: [String]) -> SpiralToolOffer  {
+    return try!  FfiConverterTypeSpiralToolOffer_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_offer(
+        FfiConverterSequenceString.lower(availableToolKinds),uniffiCallStatus
+    )
+})
+}
+/**
+ * The label in the owner's list: with `translate`'s and `live_translate`'s
+ * language and `rephrase`'s instruction.
+ */
+public func spiralToolOwnLabel(params: SpiralToolParams) -> SpiralToolLabel  {
+    return try!  FfiConverterTypeSpiralToolLabel_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_own_label(
+        FfiConverterTypeSpiralToolParams_lower(params),uniffiCallStatus
+    )
+})
+}
+/**
+ * Params from the wire's object; `None` for `null`, `{}` or what isn't an
+ * object.
+ */
+public func spiralToolParamsFromJson(json: String) -> SpiralToolParams?  {
+    return try!  FfiConverterOptionTypeSpiralToolParams.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_params_from_json(
+        FfiConverterString.lower(json),uniffiCallStatus
+    )
+})
+}
+/**
+ * A tool's params as the wire's object, compact JSON.
+ */
+public func spiralToolParamsJson(params: SpiralToolParams) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_params_json(
+        FfiConverterTypeSpiralToolParams_lower(params),uniffiCallStatus
+    )
+})
+}
+/**
+ * The label of a tool everyone sees (the banner, the gray rows, another's
+ * row): its kind tag, and the language only for a kind that takes one.
+ */
+public func spiralToolPublicLabel(kind: String, targetLanguage: String?) -> SpiralToolLabel  {
+    return try!  FfiConverterTypeSpiralToolLabel_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_public_label(
+        FfiConverterString.lower(kind),
+        FfiConverterOptionString.lower(targetLanguage),uniffiCallStatus
+    )
+})
+}
+/**
+ * A tool's audience from a flat tag and its members, as
+ * `/agents/{id}/rooms` gives them, with the module's rule
+ * (`AudienceScope::of`): a member-less tag drops the members (`anyone` with
+ * members is anyone, never unknown); a member tag keeps them in order; a tag
+ * this build doesn't know is `Unknown` with its members.
+ */
+public func spiralToolScope(tag: String, members: [String]) -> SpiralAudienceScope  {
+    return try!  FfiConverterTypeSpiralAudienceScope_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_scope(
+        FfiConverterString.lower(tag),
+        FfiConverterSequenceString.lower(members),uniffiCallStatus
+    )
+})
+}
+/**
+ * What a tap on `tool`'s row opens. `is_mine` is the read's word, never the
+ * owner's MXID; `available_tool_kinds` as for [`spiral_own_tool_row`].
+ */
+public func spiralToolTap(tool: SpiralRoomTool, isMine: Bool, availableToolKinds: [String]?) -> SpiralToolTap  {
+    return try!  FfiConverterTypeSpiralToolTap_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_tap(
+        FfiConverterTypeSpiralRoomTool_lower(tool),
+        FfiConverterBool.lower(isMine),
+        FfiConverterOptionSequenceString.lower(availableToolKinds),uniffiCallStatus
+    )
+})
+}
+/**
+ * A trigger from the wire's object; `None` for `null`, `{}` or what isn't
+ * an object.
+ */
+public func spiralToolTriggerFromJson(json: String) -> SpiralTriggerKind?  {
+    return try!  FfiConverterOptionTypeSpiralTriggerKind.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_trigger_from_json(
+        FfiConverterString.lower(json),uniffiCallStatus
+    )
+})
+}
+/**
+ * A trigger as the wire's object, compact JSON.
+ */
+public func spiralToolTriggerJson(trigger: SpiralTriggerKind) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_trigger_json(
+        FfiConverterTypeSpiralTriggerKind_lower(trigger),uniffiCallStatus
+    )
+})
+}
+/**
+ * The error of a failed write whose problem `type` the app's generated
+ * client already read; as [`spiral_tool_write_result`].
+ */
+public func spiralToolWriteError(status: UInt16, problemType: String?, kind: SpiralToolKind?) -> SpiralToolWriteError  {
+    return try!  FfiConverterTypeSpiralToolWriteError_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_write_error(
+        FfiConverterUInt16.lower(status),
+        FfiConverterOptionString.lower(problemType),
+        FfiConverterOptionTypeSpiralToolKind.lower(kind),uniffiCallStatus
+    )
+})
+}
+/**
+ * How a write's answer reads, after the app's own retries (A3, A4).
+ *
+ * `status` is the HTTP status, `0` when no answer came; `body` what came with
+ * it, empty if nothing; `kind` the tool the write was about (`None` for a
+ * turn-off, or a kind newer than this build). A refusal is its problem `type`
+ * and its status together, never its prose.
+ */
+public func spiralToolWriteResult(status: UInt16, body: String, kind: SpiralToolKind?) -> SpiralToolWriteResult  {
+    return try!  FfiConverterTypeSpiralToolWriteResult_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tool_write_result(
+        FfiConverterUInt16.lower(status),
+        FfiConverterString.lower(body),
+        FfiConverterOptionTypeSpiralToolKind.lower(kind),uniffiCallStatus
+    )
+})
+}
+/**
+ * The banner's items.
+ *
+ * `events` are every event of the loaded timeline
+ * ([`spiral_tools_timeline_event`]), **in timeline order**: two membership
+ * events in one millisecond are told apart by it (A9a). `seed` is
+ * [`spiral_tools_seed`] of the room's read, and `seed_at_ms` the time that
+ * read started, in ms **of the phone's clock** (the one time here that isn't
+ * the server's); give an empty seed until one lands. Call it again whenever
+ * the window changes (debounced by the app).
+ */
+public func spiralToolsBanner(events: [SpiralToolsTimelineEvent], seed: [SpiralToolsSeedAgent], seedAtMs: Int64) -> [SpiralToolsBannerItem]  {
+    return try!  FfiConverterSequenceTypeSpiralToolsBannerItem.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tools_banner(
+        FfiConverterSequenceTypeSpiralToolsTimelineEvent.lower(events),
+        FfiConverterSequenceTypeSpiralToolsSeedAgent.lower(seed),
+        FfiConverterInt64.lower(seedAtMs),uniffiCallStatus
+    )
+})
+}
+/**
+ * Read the catalogue's body; `None` if it isn't one.
+ */
+public func spiralToolsCatalogParse(body: String) -> SpiralToolsCatalog?  {
+    return try!  FfiConverterOptionTypeSpiralToolsCatalog.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tools_catalog_parse(
+        FfiConverterString.lower(body),uniffiCallStatus
+    )
+})
+}
+/**
+ * The row of the `com.spiral.tools.changed` fallback; `None` for no row.
+ */
+public func spiralToolsFallbackRow(rawJson: String?, sender: String, ownUserId: String) -> SpiralToolsRow?  {
+    return try!  FfiConverterOptionTypeSpiralToolsRow.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tools_fallback_row(
+        FfiConverterOptionString.lower(rawJson),
+        FfiConverterString.lower(sender),
+        FfiConverterString.lower(ownUserId),uniffiCallStatus
+    )
+})
+}
+/**
+ * The server's time (ms) of the newest event in the window; `None` for a
+ * window without one, which a cold open waits out.
+ */
+public func spiralToolsNewestServerTime(events: [SpiralToolsTimelineEvent]) -> Int64?  {
+    return try!  FfiConverterOptionInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tools_newest_server_time(
+        FfiConverterSequenceTypeSpiralToolsTimelineEvent.lower(events),uniffiCallStatus
+    )
+})
+}
+/**
+ * One membership event of the loaded timeline whose original JSON the
+ * timeline no longer holds, because it redacted the event live, read for
+ * `own_user_id` with `member_state_json`: the room's current
+ * `m.room.member` state event of `user_id` as JSON, `None` when there is
+ * none. `Room::spiral_tools_redacted_membership` reads that state from the
+ * room's store and calls this. Never fails: a state that isn't this event
+ * leaves it a membership the rules read by the member's next one.
+ */
+public func spiralToolsRedactedMembershipEvent(eventId: String, userId: String, originServerTsMs: Int64, memberStateJson: String?, ownUserId: String) -> SpiralToolsTimelineEvent  {
+    return try!  FfiConverterTypeSpiralToolsTimelineEvent_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tools_redacted_membership_event(
+        FfiConverterString.lower(eventId),
+        FfiConverterString.lower(userId),
+        FfiConverterInt64.lower(originServerTsMs),
+        FfiConverterOptionString.lower(memberStateJson),
+        FfiConverterString.lower(ownUserId),uniffiCallStatus
+    )
+})
+}
+/**
+ * The seed of a room's read.
+ */
+public func spiralToolsSeed(roomTools: SpiralRoomTools) -> [SpiralToolsSeedAgent]  {
+    return try!  FfiConverterSequenceTypeSpiralToolsSeedAgent.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tools_seed(
+        FfiConverterTypeSpiralRoomTools_lower(roomTools),uniffiCallStatus
+    )
+})
+}
+/**
+ * The local agents' re-joins in the window the seed must be read again for,
+ * by event id, in timeline order (A9b).
+ *
+ * How to call it: when the first seed's read **starts**, take
+ * [`spiral_tools_newest_server_time`] of the window then as `not_before_ms`
+ * (not when the read lands: a kick and re-add arriving while it is out would
+ * fall before that floor and never be read again), and count every join this
+ * returns at that moment (with `not_before_ms` `None`) as covered. On each
+ * later window, read the seed again for the joins returned that no landed
+ * read covered yet, and count them covered once that read lands (or gives
+ * up). Never compare the phone's clock with these times.
+ */
+public func spiralToolsSeedRejoins(events: [SpiralToolsTimelineEvent], ownUserId: String, notBeforeMs: Int64?) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tools_seed_rejoins(
+        FfiConverterSequenceTypeSpiralToolsTimelineEvent.lower(events),
+        FfiConverterString.lower(ownUserId),
+        FfiConverterOptionInt64.lower(notBeforeMs),uniffiCallStatus
+    )
+})
+}
+/**
+ * The row of a `com.spiral.tools` state event; `None` for no row.
+ * `sender` and `state_key` are the timeline item's, `raw_json` its original
+ * JSON if at hand: without it, one of this server's agents keyed by itself
+ * is «updated» (A11).
+ */
+public func spiralToolsStateRow(rawJson: String?, sender: String, stateKey: String, ownUserId: String) -> SpiralToolsRow?  {
+    return try!  FfiConverterOptionTypeSpiralToolsRow.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tools_state_row(
+        FfiConverterOptionString.lower(rawJson),
+        FfiConverterString.lower(sender),
+        FfiConverterString.lower(stateKey),
+        FfiConverterString.lower(ownUserId),uniffiCallStatus
+    )
+})
+}
+/**
+ * Read one timeline event's original JSON for `own_user_id`; never fails:
+ * an event the rules don't read is kept for its time only.
+ */
+public func spiralToolsTimelineEvent(rawJson: String, ownUserId: String) -> SpiralToolsTimelineEvent  {
+    return try!  FfiConverterTypeSpiralToolsTimelineEvent_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_tools_timeline_event(
+        FfiConverterString.lower(rawJson),
+        FfiConverterString.lower(ownUserId),uniffiCallStatus
+    )
+})
+}
+/**
+ * The live-post marker in a raw event, as JSON text, when the event's
+ * `sender` is `own_user_id`, byte for byte: a marker anyone else sent, the
+ * thread's agent included, is none, or it could aim the user's next update
+ * at another of their posts. Then its content's `com.spiral.live_post`
+ * object, whose `room_id` and `event_id` are strings that are not empty
+ * (`room_name` empty when it is not a string). The rest of the event is not
+ * looked at; text past 1 MiB, or not JSON as the posts read it, is no
+ * marker.
+ */
+public func spiralLivePostMarker(rawEvent: String, ownUserId: String) -> SpiralLivePostMarker?  {
+    return try!  FfiConverterOptionTypeSpiralLivePostMarker.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_live_post_marker(
+        FfiConverterString.lower(rawEvent),
+        FfiConverterString.lower(ownUserId),uniffiCallStatus
+    )
+})
+}
+/**
+ * What a marker's body starts with (`📌 `), so a timeline asks only for
+ * the raw JSON of texts that can be one.
+ */
+public func spiralLivePostMarkerBodyPrefix() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_live_post_marker_body_prefix(uniffiCallStatus
+    )
+})
+}
+/**
+ * The `m.text` content, as JSON text, that writes `marker` into the thread
+ * whose root is `thread_root`: its body
+ * `spiral_live_post_marker_body_prefix()` then `body`, carrying `action`'s
+ * word.
+ */
+public func spiralLivePostMarkerContent(marker: SpiralLivePostMarker, action: SpiralLivePostAction, body: String, threadRoot: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_live_post_marker_content(
+        FfiConverterTypeSpiralLivePostMarker_lower(marker),
+        FfiConverterTypeSpiralLivePostAction_lower(action),
+        FfiConverterString.lower(body),
+        FfiConverterString.lower(threadRoot),uniffiCallStatus
+    )
+})
+}
+/**
+ * The document of an artifact whose module is `source` (an opened
+ * artifact's `source`), served from `origin` inside the shell served from
+ * `shell_origin`, and its policy: written here, never read from the
+ * artifact. The host's guard scripts are not in it: add them on top, as
+ * scripts run at the document's start. Origins are `<scheme>://<host>`
+ * (`spiral-app://a-<digest>`, `https://a….b….spiral-post.invalid`); one
+ * outside that grammar gives a policy that loads nothing.
+ */
+public func spiralPostArtifactDocument(source: Data, isCompiled: Bool, origin: String, shellOrigin: String) -> SpiralPostDocument  {
+    return try!  FfiConverterTypeSpiralPostDocument_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_artifact_document(
+        FfiConverterData.lower(source),
+        FfiConverterBool.lower(isCompiled),
+        FfiConverterString.lower(origin),
+        FfiConverterString.lower(shellOrigin),uniffiCallStatus
+    )
+})
+}
+/**
+ * The reply to a request that failed:
+ * `{"ok":false,"code":…,"message":…}`, the message a JSON string. JSON
+ * text, never script, as `spiral_post_bridge_ok`'s. In `message`,
+ * text from a post reaches Rust with every lone surrogate replaced by U+FFFD,
+ * as Swift's string marshalling does; a Kotlin caller does this before the
+ * call, since UniFFI's converter would throw.
+ */
+public func spiralPostBridgeFailure(code: SpiralBridgeCode, message: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_bridge_failure(
+        FfiConverterTypeSpiralBridgeCode_lower(code),
+        FfiConverterString.lower(message),uniffiCallStatus
+    )
+})
+}
+/**
+ * The reply to a request that succeeded: `{"ok":true,"data":…}`, `data`
+ * the JSON text given exactly, or `null`. Data that is not JSON is never
+ * sent: the reply is `unavailable`, «could not encode the reply». No
+ * request id: the app's relay pairs the reply with its request.
+ *
+ * JSON text for the shell to parse, never script: U+2028, `<` and
+ * `</script>` in the data pass through as given. Send it as a string (a
+ * message, a reply handler's value); never put it into
+ * `evaluateJavascript`, a script element or any HTML. In `data_json`,
+ * text from a post reaches Rust with every lone surrogate replaced by U+FFFD,
+ * as Swift's string marshalling does; a Kotlin caller does this before the
+ * call, since UniFFI's converter would throw.
+ */
+public func spiralPostBridgeOk(dataJson: String?) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_bridge_ok(
+        FfiConverterOptionString.lower(dataJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Read a mounted post's request for `method` with `args_json` (the JSON
+ * text its frame wrote), from a post granted `granted`: what the host is to
+ * do, or the reply that refuses it (`Refused`), the same words on every
+ * phone. In this order, each refused `rejected`: `args_json` past 64 KiB of
+ * UTF-8 («request too large»); `method` not one of `granted` («not granted:
+ * …», an unknown method too: the grant is checked on every call); a shared
+ * write without an `op` object («not an operation this runtime knows»; a
+ * `summary` that is not an object is left out); a private state that is
+ * not an object of at most 8 KiB as a state is measured. A haptic's
+ * unknown strength is light. The other methods don't read their arguments.
+ *
+ * The 64 KiB cap is checked here, after the arguments crossed the FFI and
+ * were copied: a transport that receives them caps them first, so a frame
+ * can't make the host copy more (Android's relay drops a request past it).
+ *
+ * Both strings are text from a post. It reaches Rust with every lone surrogate
+ * replaced by U+FFFD, as Swift's string marshalling does; a Kotlin caller does
+ * this before the call, since UniFFI's converter would throw. Both apps hand
+ * Rust the same text, so both read the request alike.
+ */
+public func spiralPostBridgeRequest(method: String, argsJson: String, granted: [SpiralPostCapability]) -> SpiralBridgeRequest  {
+    return try!  FfiConverterTypeSpiralBridgeRequest_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_bridge_request(
+        FfiConverterString.lower(method),
+        FfiConverterString.lower(argsJson),
+        FfiConverterSequenceTypeSpiralPostCapability.lower(granted),uniffiCallStatus
+    )
+})
+}
+/**
+ * The nine a post may be granted, in their wire order.
+ */
+public func spiralPostCapabilities() -> [SpiralPostCapability]  {
+    return try!  FfiConverterSequenceTypeSpiralPostCapability.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_capabilities(uniffiCallStatus
+    )
+})
+}
+/**
+ * A capability's wire name: `app.context.read`, …, `ui.expand`.
+ */
+public func spiralPostCapabilityName(capability: SpiralPostCapability) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_capability_name(
+        FfiConverterTypeSpiralPostCapability_lower(capability),uniffiCallStatus
+    )
+})
+}
+/**
+ * The most the apps' «Change» seed wording may take, in bytes: 64. The
+ * wording («Starting from «%1$s»» on Android, `%@` on iOS) with its
+ * placeholder removed, measured in the bytes a JSON string encoding writes:
+ * its UTF-8 bytes unless it holds `"`, `\`, `/` or a control character. The
+ * template's title counts separately, as its own escaped bytes. The W9
+ * vectors' `limits.max_change_wording_bytes`.
+ */
+public func spiralPostChangeWordingMaxBytes() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_change_wording_max_bytes(uniffiCallStatus
+    )
+})
+}
+/**
+ * A post's `m.room.message` content as JSON text, carrying `file_json`, the
+ * upload's `EncryptedFile`, as its `file` object: the fields the SDK writes
+ * for an `InteractivePost`, plus `msgtype` `com.spiral.app` and the post's
+ * `body`. The post's `url` is left out: the file is where its bytes are.
+ * Compact, keys sorted, `/` written `\/`: the same JSON as the iOS
+ * client's, whose keys come in no fixed order.
+ *
+ * `None` when `file_json` is not one JSON object; when the content is not
+ * one the SDK reads back as a post (a blank `app_id` or `sha256`, or a
+ * `file` without a `url` that is not blank, whatever the post's `url`):
+ * what a phone sends is what every reader's SDK reads; and when the text is
+ * past `spiral_post_content_max_bytes()` (46,031 bytes), the most content
+ * that still fits a homeserver's 65,536-byte event once Megolm-encrypted,
+ * its envelope and signatures included, in a room with or without
+ * encryption alike.
+ */
+public func spiralPostContentJson(post: InteractivePostContent, fileJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_content_json(
+        FfiConverterTypeInteractivePostContent_lower(post),
+        FfiConverterString.lower(fileJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The most a post's content, its edit or a seed may weigh, in bytes of
+ * JSON text: 46,031, the most that still fits a homeserver's 65,536-byte
+ * event once Megolm-encrypted, in the worst case, with a margin.
+ */
+public func spiralPostContentMaxBytes() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_content_max_bytes(uniffiCallStatus
+    )
+})
+}
+/**
+ * The lowercase hex SHA-256 of packed bytes: what a post names in its
+ * `sha256`.
+ */
+public func spiralPostDigest(packed: Data) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_digest(
+        FfiConverterData.lower(packed),uniffiCallStatus
+    )
+})
+}
+/**
+ * The shape of a post's row, width over height: its `aspect` (`w:h`)
+ * clamped to 0.5…4, and 1 when it says nothing usable.
+ */
+public func spiralPostDisplayAspect(aspect: String) -> Double  {
+    return try!  FfiConverterDouble.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_display_aspect(
+        FfiConverterString.lower(aspect),uniffiCallStatus
+    )
+})
+}
+/**
+ * What a manifest asking for `requested` is granted: all of it, or nothing
+ * (`None`) when it asks for any name outside the nine, compared byte for
+ * byte. A name asked for twice is granted once.
+ */
+public func spiralPostGrant(requested: [String]) -> [SpiralPostCapability]?  {
+    return try!  FfiConverterOptionSequenceTypeSpiralPostCapability.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_grant(
+        FfiConverterSequenceString.lower(requested),uniffiCallStatus
+    )
+})
+}
+/**
+ * Read a manifest's text (a draft's, a template's) as a container's
+ * manifest is read: no more than 16 KiB, UTF-8 JSON naming an entry the
+ * entry rule allows. `None` for a manifest no container could carry. What a
+ * draft preview and a publisher read with, so no record is built by hand.
+ */
+public func spiralPostManifest(json: String) -> SpiralPostManifest?  {
+    return try!  FfiConverterOptionTypeSpiralPostManifest.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_manifest(
+        FfiConverterString.lower(json),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether to run a post whose event names `event_runtime` and whose
+ * artifact opened with `manifest`: the one rule for both runtimes, the
+ * manifest's required fields and the grant.
+ */
+public func spiralPostMountVerdict(eventRuntime: String, manifest: SpiralPostManifest) -> SpiralPostMountVerdict  {
+    return try!  FfiConverterTypeSpiralPostMountVerdict_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_mount_verdict(
+        FfiConverterString.lower(eventRuntime),
+        FfiConverterTypeSpiralPostManifest_lower(manifest),uniffiCallStatus
+    )
+})
+}
+/**
+ * Open the packed bytes of a post whose `sha256` is `claimed_sha256`: their
+ * size first (`spiral_post_artifact_opens`), then their digest (the claim's
+ * case aside), and only then their contents.
+ *
+ * The bytes cross the FFI before their size is checked here: read them with
+ * `Client::spiral_post_artifact_fetch`, which stops a download past
+ * `spiral_post_artifact_max_bytes()` and never hands over more.
+ */
+public func spiralPostOpen(packed: Data, claimedSha256: String)throws  -> SpiralPostArtifact  {
+    return try  FfiConverterTypeSpiralPostArtifact_lift(try rustCallWithError(FfiConverterTypeSpiralArtifactRefusal_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_open(
+        FfiConverterData.lower(packed),
+        FfiConverterString.lower(claimedSha256),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether a published post's manifest `origin` is that post's generation
+ * thread: ask it on «Change», before anything is sent into the origin's
+ * room, and act on its answer as `SpiralPostOriginCheck` says. A manifest
+ * is written by whoever made the post, so its origin alone could aim the
+ * Editing marker, a message in the person's name, at any room they are in.
+ *
+ * From facts the app already holds, with no read of its own: `agent_dms`
+ * the person's agent DMs as the backend's agent list gives them, every
+ * pair of it (no roster read, no direct-room flag); `root_event` the SDK's
+ * raw event read from the origin's room by `origin.thread_root`, decrypted
+ * when this device could, or `None` when that read gave nothing. Never pass
+ * an event assembled from a timeline item and the manifest's fields: the
+ * answer is only as true as the event is the server's.
+ *
+ * First the DM: unless `origin.room_id` is, byte for byte, the
+ * `owner_dm_room_id` of a pair whose agent is this server's agent (its
+ * localpart starts `assistant-` or `agent-` and its server is
+ * `own_user_id`'s), and not blank, `NotThread`, whatever the root. That
+ * pair's agent is the one the request was made to; a room merely direct
+ * with an agent is not its DM, so a crafted origin never opens another room
+ * as the person's thread with their agent. Then the root: `None` is
+ * `RootNotAtHand`. `Thread` only when the root is at most 1 MiB, one JSON
+ * object (no member named twice), an `m.room.message` not redacted, its
+ * `event_id` the origin's `thread_root`, its `sender` `own_user_id`, its
+ * `room_id` (when present) the origin's `room_id`, and its content's
+ * `com.spiral.interactive` an object whose `v` is absent or the integer 1;
+ * else `NotThread`. The request's `target_room_id` is not read, by design:
+ * «Yours» publishes a thread's draft into the room the person is in, so an
+ * own request root for another room is a `Thread`.
+ */
+public func spiralPostOriginCheck(origin: SpiralPostOrigin, agentDms: [SpiralPostAgentDm], rootEvent: String?, ownUserId: String) -> SpiralPostOriginCheck  {
+    return try!  FfiConverterTypeSpiralPostOriginCheck_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_origin_check(
+        FfiConverterTypeSpiralPostOrigin_lower(origin),
+        FfiConverterSequenceTypeSpiralPostAgentDm.lower(agentDms),
+        FfiConverterOptionString.lower(rootEvent),
+        FfiConverterString.lower(ownUserId),uniffiCallStatus
+    )
+})
+}
+/**
+ * Pack a manifest and a module into the container a post's digest is of.
+ * The manifest is written as the text given, never re-serialised. The
+ * container returned always opens (`spiral_post_open`): what a reader would
+ * refuse is refused here, before anything is uploaded.
+ */
+public func spiralPostPack(manifestJson: String, entry: String, source: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSpiralPackRefusal_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_pack(
+        FfiConverterString.lower(manifestJson),
+        FfiConverterString.lower(entry),
+        FfiConverterData.lower(source),uniffiCallStatus
+    )
+})
+}
+/**
+ * Pack a catalogue template's manifest text and module, and the post that
+ * publishes them as `title`: `body` and `title` both `title` (the
+ * manifest's `app_id` when `title` is blank: empty or whitespace), `app_id`,
+ * `runtime` (as written) and `aspect` the manifest's, `state_channel`
+ * `matrix`, `sha256` the packed bytes' own, and neither `url` nor
+ * `file_json`: those are the upload's (`spiral_post_content_json`).
+ *
+ * Refused before anything is uploaded: a manifest past 16 KiB
+ * (`ManifestTooLarge`); one a reader can't read, or naming no `app_id`
+ * (blank counts as none), no `runtime` string or no list of
+ * `capabilities` strings (`ManifestUnreadable`); a container past 2 MiB,
+ * which no reader would open (`TooLarge`).
+ */
+public func spiralPostPackTemplate(manifestJson: String, module: String, title: String)throws  -> SpiralPackedPost  {
+    return try  FfiConverterTypeSpiralPackedPost_lift(try rustCallWithError(FfiConverterTypeSpiralPackRefusal_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_pack_template(
+        FfiConverterString.lower(manifestJson),
+        FfiConverterString.lower(module),
+        FfiConverterString.lower(title),uniffiCallStatus
+    )
+})
+}
+/**
+ * Where a draft in a generation thread is published.
+ *
+ * `update` is `live_post`, the thread's newest marker as
+ * `Room::spiral_post_live_post` read it (`None` when there is none, or when
+ * that read failed and the person publishes as new), unless
+ * `publish_room_id` names a room other than that post's, byte for byte: a
+ * thread the catalogue opened to publish elsewhere makes a new post there.
+ *
+ * `publish_room_id` is the first of: `publish_room_id` (the catalogue's);
+ * `draft_target_room_id` (the draft's), only when `draft_sender` is this
+ * server's agent (its localpart starts `assistant-` or `agent-` and its
+ * server is `own_user_id`'s), so nobody else can aim the person's one tap
+ * at a room; `here_room_id`. A blank room id counts as none: empty, or
+ * only the white space iOS trims (`CharacterSet.whitespacesAndNewlines`:
+ * Unicode `White_Space` and U+200B), the blank of every thread writer here.
+ * Whether the person is in that room is the app's to check: one they are
+ * not in is a failure, never here.
+ */
+public func spiralPostPublishDestination(hereRoomId: String, livePost: SpiralLivePostMarker?, publishRoomId: String?, draftTargetRoomId: String?, draftSender: String, ownUserId: String) -> SpiralPublishDestination  {
+    return try!  FfiConverterTypeSpiralPublishDestination_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_publish_destination(
+        FfiConverterString.lower(hereRoomId),
+        FfiConverterOptionTypeSpiralLivePostMarker.lower(livePost),
+        FfiConverterOptionString.lower(publishRoomId),
+        FfiConverterOptionString.lower(draftTargetRoomId),
+        FfiConverterString.lower(draftSender),
+        FfiConverterString.lower(ownUserId),uniffiCallStatus
+    )
+})
+}
+/**
+ * The root of a generation thread, as `m.room.message` content in JSON
+ * text, sent raw into the DM with the agent: an `m.text` whose `body` is
+ * `body` (the app's `screen_room_interactive_post_request_body`), carrying
+ * `com.spiral.interactive` `{v: 1, target_room_id, target_room_name,
+ * members: [{user_id, name}], language}`.
+ *
+ * `members` go each as given, less this server's agents (the rule
+ * `spiral_post_publish_destination` keeps, against `own_user_id`), in
+ * Rust's order whatever order the app passes: the requester
+ * (`own_user_id`) first, then the rest by MXID in byte order; at most
+ * `MAX_REQUEST_MEMBERS` (100), and fewer where the next member would take
+ * the content past `spiral_post_content_max_bytes()`. Pass the room's
+ * people in any order. `None` when `target_room_id` is blank: the backend
+ * reads that as no request, and the person's words would go to the
+ * assistant instead of the generator.
+ */
+public func spiralPostRequestContent(body: String, targetRoomId: String, targetRoomName: String, members: [SpiralRequestMember], language: String, ownUserId: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_request_content(
+        FfiConverterString.lower(body),
+        FfiConverterString.lower(targetRoomId),
+        FfiConverterString.lower(targetRoomName),
+        FfiConverterSequenceTypeSpiralRequestMember.lower(members),
+        FfiConverterString.lower(language),
+        FfiConverterString.lower(ownUserId),uniffiCallStatus
+    )
+})
+}
+/**
+ * The room's name in a generation thread root's text, by `formats`: each
+ * shipped language's resolved `screen_room_interactive_post_request_body`,
+ * its hole `%1$s` or `%1$@`. Formats without a hole or with nothing before
+ * it are skipped, the rest tried longest prefix first (in characters); the
+ * first whose prefix (and suffix after it) the text holds decides, `None`
+ * when the name between them is empty or nothing matches.
+ *
+ * An exact round trip: a root written by putting a name into a shipped
+ * format reads back as that name, matched as exact text with no grapheme
+ * rule, except a name that holds another format's prefix and then its
+ * suffix, where that format's prefix is longer, or the same length and
+ * earlier in the list: that format is tried first. iOS's old Swift read a
+ * name starting with a combining mark as nothing (its `range(of:)` matched
+ * only between grapheme clusters), and the thread left «Yours»; this reads
+ * it back.
+ */
+public func spiralPostRequestRoomName(rootText: String, formats: [String]) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_request_room_name(
+        FfiConverterString.lower(rootText),
+        FfiConverterSequenceString.lower(formats),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether this build plays a post written for `runtime`: `1`, `1.1`, `1.2`
+ * or `1.3`, a blank one read as `1`.
+ */
+public func spiralPostRuntimeSupported(runtime: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_runtime_supported(
+        FfiConverterString.lower(runtime),uniffiCallStatus
+    )
+})
+}
+/**
+ * What a seed's body starts with (`📦 `).
+ */
+public func spiralPostSeedBodyPrefix() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_seed_body_prefix(uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether `spiral_post_seed_content` will write this seed, asked before
+ * the generation thread's root is sent, so that a seed that can't go
+ * leaves no root behind in the DM: `Ok` means it writes it on any root a
+ * room can have. Refused when `source` is blank (`NoCode`, checked first)
+ * or the seed would be past `spiral_post_content_max_bytes()` (`TooLarge`:
+ * it would not fit a homeserver's event once encrypted). The seed is
+ * measured on the longest event ID there is, 255 bytes, so a seed close to
+ * the bound can be refused here though `spiral_post_seed_content` would
+ * write it on a short root.
+ */
+public func spiralPostSeedCheck(body: String, title: String, aspect: String, source: String, asks: String?)throws   {try rustCallWithError(FfiConverterTypeSpiralSeedRefusal_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_seed_check(
+        FfiConverterString.lower(body),
+        FfiConverterString.lower(title),
+        FfiConverterString.lower(aspect),
+        FfiConverterString.lower(source),
+        FfiConverterOptionString.lower(asks),uniffiCallStatus
+    )
+}
+}
+/**
+ * A seed in the thread whose root is `thread_root`, as `m.room.message`
+ * content in JSON text: an `m.text` whose `body` is
+ * `spiral_post_seed_body_prefix()` then `body`, in the thread and, for
+ * clients without threads, a reply to `in_reply_to` (both apps pass the
+ * thread root, as iOS does today), carrying `com.spiral.seed` `{title,
+ * aspect, source}` and `asks` when given.
+ *
+ * `None` when `source`, `thread_root` or `in_reply_to` is blank, and when
+ * the text is past `spiral_post_content_max_bytes()`, the most that fits a
+ * homeserver's event once encrypted. `spiral_post_seed_check` says both
+ * before the thread's root is sent; a seed it passed is not refused here.
+ */
+public func spiralPostSeedContent(threadRoot: String, inReplyTo: String, body: String, title: String, aspect: String, source: String, asks: String?) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_seed_content(
+        FfiConverterString.lower(threadRoot),
+        FfiConverterString.lower(inReplyTo),
+        FfiConverterString.lower(body),
+        FfiConverterString.lower(title),
+        FfiConverterString.lower(aspect),
+        FfiConverterString.lower(source),
+        FfiConverterOptionString.lower(asks),uniffiCallStatus
+    )
+})
+}
+/**
+ * The shell's `Content-Security-Policy`, served from `shell_origin`: its
+ * own scripts, no network, and frames from its platform's artifact origins
+ * only. Two shapes are known: `spiral-app://<one label>` (iOS's
+ * `spiral-app://shell`, framing `spiral-app:`) and `https://<label>.<domain>`
+ * under the reserved `.invalid` (Android's `https://shell.spiral-post.invalid`,
+ * framing `https://<label>.spiral-post.invalid`). Any other origin fails closed:
+ * every source is `'none'`, and the shell neither runs nor frames anything.
+ */
+public func spiralPostShellCsp(shellOrigin: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_shell_csp(
+        FfiConverterString.lower(shellOrigin),uniffiCallStatus
+    )
+})
+}
+/**
+ * The person's own words in the thread whose root is `thread_root`, as
+ * `m.room.message` content in JSON text: an `m.text` whose `body` is `text`
+ * trimmed at both ends of the white space iOS trims (Unicode `White_Space`
+ * and U+200B ZERO WIDTH SPACE; U+FEFF is kept), in the thread and a reply
+ * to `in_reply_to` (both apps pass the thread root, as iOS does today).
+ * `None` when nothing is left of the text, so words of only a zero-width
+ * space send nothing, as on iOS; `None` too when `thread_root` or
+ * `in_reply_to` is blank.
+ */
+public func spiralPostThreadText(threadRoot: String, inReplyTo: String, text: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_thread_text(
+        FfiConverterString.lower(threadRoot),
+        FfiConverterString.lower(inReplyTo),
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
+ * The whole reply to `time.read`: `{"ok":true,"data":{"now":…,"floor":…}}`,
+ * `now` the wall clock `wall_ms` never earlier than `floor_ms`, the newest
+ * `origin_server_ts` the post has seen. A clock before the epoch is read as
+ * 0, and both are held to 2^53 − 1, so the page reads each exactly.
+ */
+public func spiralPostTime(wallMs: Int64, floorMs: Int64) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_time(
+        FfiConverterInt64.lower(wallMs),
+        FfiConverterInt64.lower(floorMs),uniffiCallStatus
+    )
+})
+}
+/**
  * Create a caption edit.
  *
  * If no `formatted_caption` is provided, then it's assumed the `caption`
@@ -64601,6 +83899,270 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_func_parse_matrix_entity_from() != 41615) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_action_notification() != 46305) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_action_post_id() != 45737) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_build_action() != 10075) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_is_lost_write_redaction() != 65298) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_lost_write_redaction_reason() != 21535) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_parse_action() != 58896) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_artifact_max_bytes() != 45803) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_artifact_opens() != 39187) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_write_bucket() != 10565) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_private_state_fits() != 19971) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_redaction() != 21532) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_room_list_move_line() != 6515) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_write_send_bound_s() != 8361) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_catalog_digest_matches() != 9456) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_catalog_max_bytes() != 35094) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_catalog_parse() != 58063) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_catalog_template_title() != 7174) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_translation_read() != 44877) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_others_tool_row() != 62645) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_own_tool_row() != 14268) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_room_tools_parse() != 21474) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_arm_body() != 8092) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_form_can_submit() != 62140) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_form_for_edit() != 39076) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_form_new() != 27609) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_form_offered_scopes() != 2498) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_form_params() != 34132) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_form_scope_needs_members() != 20704) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_form_trigger() != 23918) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_is_editable() != 60478) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_kind_from_wire() != 12149) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_kind_moment() != 42903) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_kind_needs_instruction() != 29503) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_kind_needs_language() != 572) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_kind_wire() != 35350) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_kinds() != 15461) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_moment_wire() != 5777) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_offer() != 12293) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_own_label() != 50626) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_params_from_json() != 1803) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_params_json() != 52134) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_public_label() != 16398) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_scope() != 37902) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_tap() != 50276) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_trigger_from_json() != 33004) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_trigger_json() != 54102) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_write_error() != 5601) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tool_write_result() != 45332) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tools_banner() != 41712) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tools_catalog_parse() != 36941) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tools_fallback_row() != 12163) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tools_newest_server_time() != 40073) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tools_redacted_membership_event() != 52441) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tools_seed() != 19427) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tools_seed_rejoins() != 48201) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tools_state_row() != 4918) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_tools_timeline_event() != 10443) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_live_post_marker() != 53547) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_live_post_marker_body_prefix() != 5971) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_live_post_marker_content() != 57877) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_artifact_document() != 24975) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_bridge_failure() != 58790) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_bridge_ok() != 10040) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_bridge_request() != 29598) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_capabilities() != 59426) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_capability_name() != 51809) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_change_wording_max_bytes() != 62999) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_content_json() != 41809) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_content_max_bytes() != 47906) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_digest() != 35258) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_display_aspect() != 147) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_grant() != 50637) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_manifest() != 17842) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_mount_verdict() != 30478) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_open() != 18902) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_origin_check() != 64484) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_pack() != 21676) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_pack_template() != 27533) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_publish_destination() != 57597) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_request_content() != 43369) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_request_room_name() != 19664) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_runtime_supported() != 20443) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_seed_body_prefix() != 22380) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_seed_check() != 40240) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_seed_content() != 55229) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_shell_csp() != 11967) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_thread_text() != 43818) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_time() != 10662) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_func_create_caption_edit() != 45966) {
@@ -65056,6 +84618,15 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_client_upload_encrypted_media() != 16410) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_spiral_newer_access_token() != 27721) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_spiral_platform_sync() != 64720) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_spiral_post_artifact_fetch() != 8873) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_get_user_presence() != 13545) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -65171,6 +84742,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_set_session_delegate() != 12605) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_silent_event_types() != 32952) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_sliding_sync_version_builder() != 50057) {
@@ -65338,7 +84912,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_matrixrtcsession_is_joined() != 48644) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_matrixrtcsession_join() != 35674) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_matrixrtcsession_join() != 52558) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_matrixrtcsession_leave() != 28350) {
@@ -65863,10 +85437,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_room_allow_state_types_at_default_level() != 22173) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_latest_move_line() != 65535) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_room_ignore_device_trust() != 11524) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_room_send_raw_returning_event_id() != 30797) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_send_raw_returning_event_id() != 15633) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_event_observer() != 16088) {
@@ -65876,6 +85453,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_room_withdraw_verification() != 37849) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_latest_tools_row_with_event() != 38888) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_tools_redacted_membership() != 37354) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_post_edit_content() != 60866) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_post_live_post() != 21817) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_roommembersiterator_len() != 36990) {
@@ -66160,7 +85749,298 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_spaceservice_top_level_joined_spaces() != 25974) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralapppoststate_absorb() != 32954) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralapppoststate_answerable_after_own() != 55116) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralapppoststate_echo_state() != 53309) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralapppoststate_next_read() != 3781) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralapppoststate_prepare_write() != 23427) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralapppoststate_read_verdict() != 35132) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralapppoststate_settle_own_write() != 13684) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralapppoststate_settle_returned_write() != 26889) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralapppoststate_snapshot() != 63613) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralapppoststate_write_summary() != 14979) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralposttouches_allows_haptic() != 46734) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralposttouches_consume_for_expand() != 46799) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralposttouches_is_recent() != 772) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralposttouches_record() != 16088) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralposttouches_revoke() != 18506) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralposttouches_viewer_closed() != 8829) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiraltokenbucket_take() != 17768) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_spiraleventobserver_subscribe() != 18245) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcatalog_introduction() != 11087) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcatalog_items() != 59201) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcatalog_new_items() != 7347) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcatalog_resolve() != 19696) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcatalog_search() != 50674) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcatalog_sections() != 16539) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcatalog_titles_json() != 56855) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_abandon_requests() != 39065) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_consent_write_failed() != 6424) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_consent_written() != 23268) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_failure() != 42056) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_finish() != 32345) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_forget() != 1602) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_is_reading() != 27397) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_is_stale() != 34829) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_own_edit() != 12734) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_own_write() != 60544) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_read_fresh() != 44327) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_read_state() != 16605) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_refresh() != 16719) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_reread() != 52251) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_retry_due() != 10907) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_set_rows() != 41454) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_show() != 34401) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_status() != 1647) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_stop_showing() != 2980) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentscore_subscribe() != 31341) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_abandon_requests() != 8585) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_add_new_posts() != 3942) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_begin_like() != 57215) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_clear_new_posts() != 2370) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_comment() != 25295) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_discard_comment() != 9386) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_discard_post() != 37548) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_end_like() != 18073) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_finish_badge() != 25168) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_finish_create_comment() != 60555) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_finish_create_post() != 4102) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_finish_list() != 58346) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_finish_post() != 40145) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_forget() != 57166) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_is_like_in_flight() != 52620) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_list() != 54038) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_new_posts_count() != 29820) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_pending_comments() != 44850) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_pending_posts() != 54250) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_post() != 47635) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_publish() != 11755) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_remove_comment() != 21351) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_remove_post() != 43948) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_restore_post() != 52674) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_retry_comment() != 62563) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_retry_post() != 13920) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_revise_post() != 33011) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_send_comment() != 41767) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_set_hidden() != 37267) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_set_likes() != 50624) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_set_list() != 10595) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_show_list() != 23053) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_show_post() != 28779) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_status() != 53028) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_stop_showing_list() != 44526) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_stop_showing_post() != 3738) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_subscribe() != 54242) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_upsert() != 57681) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedcore_upsert_comments() != 40939) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralplatformsync_agents() != 11723) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralplatformsync_feed() != 40492) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralplatformsync_retry_now() != 4268) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralplatformsync_set_foreground() != 5069) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralplatformsync_set_language() != 22409) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralplatformsync_start() != 18699) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralplatformsync_stop() != 21763) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralplatformsync_subscribe_state() != 11316) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcalltranslationwrite_armed() != 60599) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcalltranslationwrite_disabled() != 38547) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcalltranslationwrite_room_read() != 35040) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcalltranslationwrite_start() != 59537) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiraltoolstimelineevent_is_read() != 4100) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiraltoolstimelineevent_origin_server_ts() != 63415) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_sqlitestorebuilder_cache_size() != 51603) {
@@ -66463,6 +86343,18 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_constructor_mediasource_from_url() != 52389) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_constructor_spiralapppoststate_new() != 40222) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_constructor_spiralposttouches_new() != 10423) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_constructor_spiraltokenbucket_new() != 57670) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_constructor_spiralcalltranslationwrite_new() != 38432) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_constructor_sqlitestorebuilder_new() != 54572) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -66646,6 +86538,36 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_spiraleventlistener_on_events() != 30653) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentsanswerwriter_write() != 33894) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentslistener_on_update() != 34337) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralconsentwriter_write() != 21230) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedlistanswerer_answer() != 2180) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralfeedlistener_on_update() != 14781) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralowneditwriter_write() != 14931) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralownwritewriter_write() != 7453) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralplatformeffects_on_feed_effects() != 43929) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralplatformeffects_on_agents_effects() != 998) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralsyncstatelistener_on_update() != 1380) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_syncservicestateobserver_on_update() != 48158) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -66717,7 +86639,16 @@ private let initializationResult: InitializationResult = {
     uniffiCallbackInitSpaceRoomListSpaceListener()
     uniffiCallbackInitSpaceServiceJoinedSpacesListener()
     uniffiCallbackInitSpaceServiceSpaceFiltersListener()
+    uniffiCallbackInitSpiralAgentsAnswerWriter()
+    uniffiCallbackInitSpiralAgentsListener()
+    uniffiCallbackInitSpiralConsentWriter()
     uniffiCallbackInitSpiralEventListener()
+    uniffiCallbackInitSpiralFeedListAnswerer()
+    uniffiCallbackInitSpiralFeedListener()
+    uniffiCallbackInitSpiralOwnEditWriter()
+    uniffiCallbackInitSpiralOwnWriteWriter()
+    uniffiCallbackInitSpiralPlatformEffects()
+    uniffiCallbackInitSpiralSyncStateListener()
     uniffiCallbackInitStickyEventsListener()
     uniffiCallbackInitSyncListenerV2()
     uniffiCallbackInitSyncNotificationListener()

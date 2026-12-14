@@ -6,8 +6,8 @@
 import Foundation
 import PackageDescription
 
-let checksum = "d3763d62d51702808e9164ebff399dc9530db597738fadc3eb3f903154e0fa02"
-let version = "26.11.17-spiral.1"
+let checksum = "183c953e1f53b1f5baf709f61e58e8274986f5e28de6c24840c920987704acbb"
+let version = "26.11.17-spiral.32"
 let releaseBaseURL = "https://github.com/spiral-group/matrix-rust-components-swift/releases/download"
 let url = "\(releaseBaseURL)/\(version)/MatrixSDKFFI.xcframework.zip"
 let localFrameworkURL = URL(fileURLWithPath: #filePath)

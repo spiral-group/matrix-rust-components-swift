@@ -1,8 +1,8 @@
 {
   "artifactName" : "MatrixSDKFFI.xcframework.zip",
-  "artifactSHA256" : "d3763d62d51702808e9164ebff399dc9530db597738fadc3eb3f903154e0fa02",
-  "packageVersion" : "26.11.17-spiral.1",
+  "artifactSHA256" : "183c953e1f53b1f5baf709f61e58e8274986f5e28de6c24840c920987704acbb",
+  "packageVersion" : "26.11.17-spiral.32",
   "sourceBranch" : "spiral/main",
-  "sourceCommit" : "e3bb63936c6ddf89f92ba29e6719e6513ff9891f",
+  "sourceCommit" : "96e1495ddfb6d85fe86530fb86c971027358f8f9",
   "sourceUpstreamURL" : "https://github.com/spiral-group/matrix-rust-sdk.git"
 }
