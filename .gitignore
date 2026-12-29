@@ -8,3 +8,5 @@ DerivedData/
 Package.resolved
 MatrixSDKFFI.xcframework.zip
 MatrixSDKFFI.xcframework
+# Spiral: the local versions Tools/Release makes (build/dist)
+/build/

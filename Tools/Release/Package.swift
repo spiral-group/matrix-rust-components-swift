@@ -1,5 +1,7 @@
 // swift-tools-version: 5.9
 // The swift-tools-version declares the minimum version of Swift required to build this package.
+//
+// Modified by the Spiral authors, 2026: the tests of local versions.
 
 import PackageDescription
 
@@ -17,6 +19,7 @@ let package = Package(
                           dependencies: [
                             .product(name: "ArgumentParser", package: "swift-argument-parser"),
                             .product(name: "CommandLineTools", package: "swift-command-line-tools")
-                          ])
+                          ]),
+        .testTarget(name: "ReleaseTests", dependencies: ["Release"], path: "Tests")
     ]
 )

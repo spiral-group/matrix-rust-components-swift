@@ -921,6 +921,58 @@ public protocol ClientProtocol: AnyObject, Sendable {
     func canDeactivateAccount()  -> Bool
     
     /**
+     * Checks which modes of QR code login this client supports to grant a
+     * login to a new client.
+     *
+     * This is meant for an existing client that is logged in. For a new
+     * client that wants to log in, use
+     * [`Client::check_qr_login_support()`] instead.
+     *
+     * Call this before offering to grant a login with a QR code, to only offer
+     * the supported modes to the user. For example, this avoids the
+     * [`HumanQrGrantLoginError::UnsupportedProtocol`] error when the
+     * authorization server doesn't support the device authorization grant.
+     *
+     * This returns [`QrCodeLoginSupport::Unsupported`] unless OAuth 2.0 was
+     * used to log in this client and the authorization server supports the
+     * device authorization grant. Otherwise, scanning a QR code is supported,
+     * and generating a QR code is supported if the homeserver supports
+     * creating rendezvous sessions.
+     *
+     * Returns an error if the support can't be fetched from the servers, so
+     * that it can be retried later.
+     *
+     * Granting a login also requires this device to have the private
+     * cross-signing keys, which is usually the case once it is verified. This
+     * isn't checked here, because it can change when this device is verified.
+     * Otherwise, granting a login fails with
+     * [`HumanQrGrantLoginError::MissingSecretsBackup`].
+     *
+     * [`HumanQrGrantLoginError::MissingSecretsBackup`]: crate::qr_code::HumanQrGrantLoginError::MissingSecretsBackup
+     * [`HumanQrGrantLoginError::UnsupportedProtocol`]: crate::qr_code::HumanQrGrantLoginError::UnsupportedProtocol
+     */
+    func checkQrGrantLoginSupport() async throws  -> QrCodeLoginSupport
+    
+    /**
+     * Checks which modes of QR code login this client supports to log in.
+     *
+     * This is meant for a new client that isn't logged in yet. For an
+     * existing client that wants to grant a login to a new client, use
+     * [`Client::check_qr_grant_login_support()`] instead.
+     *
+     * Call this before offering to log in with a QR code, to only offer the
+     * supported modes to the user.
+     *
+     * Scanning a QR code is always supported, so this never returns
+     * [`QrCodeLoginSupport::Unsupported`]. Generating a QR code is supported
+     * if the homeserver supports creating rendezvous sessions.
+     *
+     * Returns an error if the support can't be fetched from the homeserver,
+     * so that it can be retried later.
+     */
+    func checkQrLoginSupport() async throws  -> QrCodeLoginSupport
+    
+    /**
      * Clear all the non-critical caches for this Client instance.
      *
      * WARNING: This will clear all the caches, including the base store (state
@@ -965,9 +1017,9 @@ public protocol ClientProtocol: AnyObject, Sendable {
     
     /**
      * Login using JWT This is an implementation of the custom_login
-     * https://docs.rs/matrix-sdk/latest/matrix_sdk/matrix_auth/struct.MatrixAuth.html#method.login_custom
+     * <https://docs.rs/matrix-sdk/latest/matrix_sdk/matrix_auth/struct.MatrixAuth.html#method.login_custom>
      * For more information on logging in with JWT:
-     * https://element-hq.github.io/synapse/latest/jwt.html
+     * <https://element-hq.github.io/synapse/latest/jwt.html>
      */
     func customLoginWithJwt(jwt: String, initialDeviceName: String?, deviceId: String?) async throws 
     
@@ -995,9 +1047,10 @@ public protocol ClientProtocol: AnyObject, Sendable {
      *
      * Some deployments must not emit any request to the well-known URI of
      * their domain. When disabled, [`Client::tile_server`] returns `None`,
-     * [`Client::well_known_rtc_transports`] returns an empty list, and
-     * [`Client::discover_rtc_transports`] doesn't fall back to the well-known
-     * `m.rtc_foci`, relying only on the MSC4143 discovery endpoint.
+     * [`matrix_sdk::Client::well_known_rtc_transports`] returns an empty list,
+     * and [`matrix_sdk::Client::discover_rtc_transports`] doesn't fall
+     * back to the well-known `m.rtc_foci`, relying only on the MSC4143
+     * discovery endpoint.
      */
     func disableWellKnownLookup(disable: Bool) 
     
@@ -1008,8 +1061,8 @@ public protocol ClientProtocol: AnyObject, Sendable {
      * `GET /_matrix/client/v1/rtc/transports` endpoint (MSC4143). If the
      * homeserver doesn't implement that endpoint, this falls back to the
      * `m.rtc_foci` field of the well-known, unless well-known discovery was
-     * disabled with [`ClientBuilder::disable_well_known_lookup`] or
-     * [`Client::disable_well_known_lookup`].
+     * disabled with [`crate::ClientBuilder::disable_well_known_lookup`] or
+     * [`crate::Client::disable_well_known_lookup`].
      *
      * Returns `None` if neither source could provide transports, which is kept
      * distinct from an empty list, i.e. a homeserver that advertises no
@@ -1050,6 +1103,45 @@ public protocol ClientProtocol: AnyObject, Sendable {
     func fetchMediaPreviewConfig() async throws  -> MediaPreviewConfig?
     
     /**
+     * Fetch the presence of a user from the homeserver.
+     */
+    func fetchPresence(userId: String) async throws  -> PresenceInfo
+    
+    /**
+     * Fetch the server's message retention policy configuration.
+     *
+     * Returns the server-level retention policy limits and any per-room
+     * overrides defined by the server, or `None` if the homeserver doesn't
+     * implement the endpoint.
+     *
+     * This always makes a request to the homeserver. On success, the
+     * response is stored in the client's cache and persisted in the state
+     * store, so it can be read with [`Client::retention_configuration`],
+     * even after a restart without connectivity.
+     *
+     * See
+     * [MSC1763](https://github.com/matrix-org/matrix-spec-proposals/pull/1763)
+     * for more info.
+     */
+    func fetchRetentionConfiguration() async throws  -> RetentionConfiguration?
+    
+    /**
+     * Get a media file's content from the cache only, without fetching it from
+     * the network.
+     *
+     * Returns `None` if it isn't cached.
+     */
+    func getCachedMediaContent(mediaSource: MediaSource) async throws  -> Data?
+    
+    /**
+     * Get a media thumbnail from the cache only, without fetching it from the
+     * network.
+     *
+     * Returns `None` if it isn't cached.
+     */
+    func getCachedMediaThumbnail(mediaSource: MediaSource, width: UInt64, height: UInt64, animated: Bool) async throws  -> Data?
+    
+    /**
      * Get the first existing DM room with the given user, if any.
      */
     func getDmRoom(userId: String) throws  -> Room?
@@ -1078,14 +1170,14 @@ public protocol ClientProtocol: AnyObject, Sendable {
      */
     func getMaxMediaUploadSize() async throws  -> UInt64
     
-    func getMediaContent(mediaSource: MediaSource) async throws  -> Data
+    func getMediaContent(mediaSource: MediaSource, progressWatcher: ProgressWatcher?) async throws  -> Data
     
     /**
      * Retrieves a media file from the media source
      *
      * Not available on Wasm platforms, due to lack of accessible file system.
      */
-    func getMediaFile(mediaSource: MediaSource, filename: String?, mimeType: String, useCache: Bool, tempDir: String?) async throws  -> MediaFileHandle
+    func getMediaFile(mediaSource: MediaSource, filename: String?, mimeType: String, useCache: Bool, tempDir: String?, progressWatcher: ProgressWatcher?) async throws  -> MediaFileHandle
     
     /**
      * Get the media previews timeline display policy currently stored in the
@@ -1093,7 +1185,15 @@ public protocol ClientProtocol: AnyObject, Sendable {
      */
     func getMediaPreviewDisplayPolicy() async throws  -> MediaPreviews?
     
-    func getMediaThumbnail(mediaSource: MediaSource, width: UInt64, height: UInt64) async throws  -> Data
+    func getMediaThumbnail(mediaSource: MediaSource, width: UInt64, height: UInt64, animated: Bool) async throws  -> Data
+    
+    /**
+     * Gets the rooms the current user shares with `user_id`.
+     *
+     * Pass the `next_batch` of a previous result as `from` to get the next
+     * batch, or `None` for the first one.
+     */
+    func getMutualRooms(userId: String, from: String?) async throws  -> MutualRooms
     
     func getNotificationSettings() async  -> NotificationSettings
     
@@ -1137,18 +1237,6 @@ public protocol ClientProtocol: AnyObject, Sendable {
     func getStoreSizes() async throws  -> StoreSizes
     
     /**
-     * Allows generic GET requests to be made through the SDK's internal HTTP
-     * client. This is useful when the caller's native HTTP client wouldn't
-     * have the same configuration (such as certificates, proxies, etc.) This
-     * method returns the raw bytes of the response, so that any kind of
-     * resource can be fetched including images, files, etc.
-     *
-     * Note: When an HTTP error occurs, the error response can be found in the
-     * `ClientError::Generic`'s `details` field.
-     */
-    func getUrl(url: String) async throws  -> Data
-    
-    /**
      * Get the homeserver-generated preview for a URL, as OpenGraph JSON.
      *
      * # Arguments
@@ -1184,6 +1272,12 @@ public protocol ClientProtocol: AnyObject, Sendable {
      */
     func homeserverLoginDetails() async  -> HomeserverLoginDetails
     
+    /**
+     * The [`HttpClient`] used by this client, sharing its HTTP settings,
+     * request config and concurrency limits.
+     */
+    func httpClient()  -> HttpClient
+    
     func ignoreUser(userId: String) async throws 
     
     func ignoredUsers() async throws  -> [String]
@@ -1195,7 +1289,7 @@ public protocol ClientProtocol: AnyObject, Sendable {
      * `GET /_matrix/client/v1/rtc/transports` endpoint (MSC4143). If the
      * homeserver doesn't implement it, the well-known `m.rtc_foci` are used as
      * a fallback, unless well-known discovery was disabled with
-     * [`ClientBuilder::disable_well_known_lookup`] or
+     * [`crate::ClientBuilder::disable_well_known_lookup`] or
      * [`Client::disable_well_known_lookup`].
      *
      * Both the `m.livekit` and the legacy `livekit` transport types count as
@@ -1204,9 +1298,9 @@ public protocol ClientProtocol: AnyObject, Sendable {
     func isLivekitRtcSupported() async throws  -> Bool
     
     /**
-     * Checks if the server supports login using a QR code.
+     * Checks if the server supports the mutual rooms API.
      */
-    func isLoginWithQrCodeSupported() async throws  -> Bool
+    func isMutualRoomsApiSupported() async throws  -> Bool
     
     /**
      * Checks if the server supports the Profiles sliding sync extension.
@@ -1217,6 +1311,11 @@ public protocol ClientProtocol: AnyObject, Sendable {
      * Checks if the server supports the report room API.
      */
     func isReportRoomApiSupported() async throws  -> Bool
+    
+    /**
+     * Checks if the server supports the report user API.
+     */
+    func isReportUserApiSupported() async throws  -> Bool
     
     /**
      * Checks if a room alias is not in use yet.
@@ -1296,7 +1395,7 @@ public protocol ClientProtocol: AnyObject, Sendable {
      * all events in a room including those inside threads.
      *
      * This is useful to mitigate backend led wrong iOS app badges and work
-     * around https://github.com/element-hq/element-x-ios/issues/3151
+     * around <https://github.com/element-hq/element-x-ios/issues/3151>
      */
     func markAllRoomsAsRead() async throws 
     
@@ -1409,6 +1508,8 @@ public protocol ClientProtocol: AnyObject, Sendable {
     
     func removeAvatar() async throws 
     
+    func reportUser(userId: String, reason: String) async throws 
+    
     func requestOpenidToken() async throws  -> OpenIdToken
     
     /**
@@ -1461,6 +1562,23 @@ public protocol ClientProtocol: AnyObject, Sendable {
      * lifecycle.
      */
     func resume() async throws 
+    
+    /**
+     * Get the server's message retention policy configuration, from the cache
+     * if possible.
+     *
+     * If the cached value is missing or older than 6 hours, it is re-fetched
+     * from the homeserver with [`Client::fetch_retention_configuration`]. If
+     * that request fails (e.g. because there is no connectivity) and a stale
+     * value is cached, the stale value is returned instead. The only
+     * exception is when the homeserver doesn't implement the endpoint, in
+     * which case `None` is always returned.
+     *
+     * See
+     * [MSC1763](https://github.com/matrix-org/matrix-spec-proposals/pull/1763)
+     * for more info.
+     */
+    func retentionConfiguration() async throws  -> RetentionConfiguration?
     
     /**
      * Checks if a room alias exists in the current homeserver.
@@ -1829,8 +1947,7 @@ public protocol ClientProtocol: AnyObject, Sendable {
      * by the spec as external providers all have their own way to handle the
      * hint. However, it should be noted that when providing a user ID as a
      * hint for MAS (with no upstream provider), then the format to use is
-     * defined by [MSC4198]:
-     * https://github.com/matrix-org/matrix-spec-proposals/pull/4198
+     * defined by [MSC4198].
      *
      * - `device_id` - The unique ID that will be associated with the session.
      * If not set, a random one will be generated. It can be an existing
@@ -1843,6 +1960,8 @@ public protocol ClientProtocol: AnyObject, Sendable {
      * and the device ID according to the
      * [specification](https://spec.matrix.org/v1.15/client-server-api/#allocated-scope-tokens)
      * are always requested.
+     *
+     * [MSC4198]: https://github.com/matrix-org/matrix-spec-proposals/pull/4198
      */
     func urlForOauth(oauthConfiguration: OAuthConfiguration, prompt: OAuthPrompt?, loginHint: String?, deviceId: String?, additionalScopes: [String]?) async throws  -> OAuthAuthorizationData
     
@@ -1852,6 +1971,17 @@ public protocol ClientProtocol: AnyObject, Sendable {
      * The server name part of the current user ID
      */
     func userIdServerName() throws  -> String
+    
+    /**
+     * Checks if this client can grant a login to a new client by
+     * generating a QR code.
+     *
+     * This is only meant for an existing client that is logged in,
+     * despite its name. It is equivalent to checking whether
+     * [`Client::check_qr_grant_login_support()`] returns
+     * `QrCodeLoginSupport::ScanAndGenerate`.
+     */
+    func isLoginWithQrCodeSupported() async throws  -> Bool
     
     /**
      * Adds a recently used emoji to the list and uploads the updated
@@ -1870,8 +2000,9 @@ public protocol ClientProtocol: AnyObject, Sendable {
      *
      * The search service aggregates results of different kinds (currently only
      * messages) into a single reactive, paginated list of typed
-     * [`SearchResult`]s. Call [`SearchService::set_query`] to start or update
-     * the search, then [`SearchService::paginate`] to load more results.
+     * [`SearchServiceResult`]s. Call [`SearchService::set_query`] to start or
+     * update the search, then [`SearchService::paginate`] to load more
+     * results.
      */
     func searchService()  -> SearchService
     
@@ -1888,6 +2019,17 @@ public protocol ClientProtocol: AnyObject, Sendable {
      * or a file in the SDK's sense.
      */
     func uploadEncryptedMedia(data: Data) async throws  -> EncryptedUpload
+    
+    /**
+     * The history of the account's calls, the same for as long as the app
+     * holds it ([`SpiralCallHistory`]); the first to ask starts it, so
+     * that the badge is right without the tab. None before sign-in.
+     *
+     * For the app's own client only: never in a notification extension's
+     * process, nor for a second client on the same store. One client writes
+     * what is stored of it.
+     */
+    func spiralCallHistory()  -> SpiralCallHistory?
     
     /**
      * A token that differs from `rejected`, for a request the platform
@@ -1917,6 +2059,11 @@ public protocol ClientProtocol: AnyObject, Sendable {
      * artifact is fetched anew in each app session; the app keeps what it
      * read in memory, keyed by digest and source. The caller adds no check
      * of its own on the size: `spiral_post_open` weighs it again.
+     *
+     * Only a media on the session's own server is read, the server name of
+     * its user ID; a source naming any other is `NotFound`, with no request.
+     * The timeline reads a draft's `file` without knowing the server
+     * (`MessageType::InteractiveDraft`), so this is where its server is held.
      */
     func spiralPostArtifactFetch(source: MediaSource) async throws  -> Data
     
@@ -2183,6 +2330,86 @@ open func canDeactivateAccount() -> Bool  {
 }
     
     /**
+     * Checks which modes of QR code login this client supports to grant a
+     * login to a new client.
+     *
+     * This is meant for an existing client that is logged in. For a new
+     * client that wants to log in, use
+     * [`Client::check_qr_login_support()`] instead.
+     *
+     * Call this before offering to grant a login with a QR code, to only offer
+     * the supported modes to the user. For example, this avoids the
+     * [`HumanQrGrantLoginError::UnsupportedProtocol`] error when the
+     * authorization server doesn't support the device authorization grant.
+     *
+     * This returns [`QrCodeLoginSupport::Unsupported`] unless OAuth 2.0 was
+     * used to log in this client and the authorization server supports the
+     * device authorization grant. Otherwise, scanning a QR code is supported,
+     * and generating a QR code is supported if the homeserver supports
+     * creating rendezvous sessions.
+     *
+     * Returns an error if the support can't be fetched from the servers, so
+     * that it can be retried later.
+     *
+     * Granting a login also requires this device to have the private
+     * cross-signing keys, which is usually the case once it is verified. This
+     * isn't checked here, because it can change when this device is verified.
+     * Otherwise, granting a login fails with
+     * [`HumanQrGrantLoginError::MissingSecretsBackup`].
+     *
+     * [`HumanQrGrantLoginError::MissingSecretsBackup`]: crate::qr_code::HumanQrGrantLoginError::MissingSecretsBackup
+     * [`HumanQrGrantLoginError::UnsupportedProtocol`]: crate::qr_code::HumanQrGrantLoginError::UnsupportedProtocol
+     */
+open func checkQrGrantLoginSupport()async throws  -> QrCodeLoginSupport  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_client_check_qr_grant_login_support(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeQrCodeLoginSupport_lift,
+            errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
+    /**
+     * Checks which modes of QR code login this client supports to log in.
+     *
+     * This is meant for a new client that isn't logged in yet. For an
+     * existing client that wants to grant a login to a new client, use
+     * [`Client::check_qr_grant_login_support()`] instead.
+     *
+     * Call this before offering to log in with a QR code, to only offer the
+     * supported modes to the user.
+     *
+     * Scanning a QR code is always supported, so this never returns
+     * [`QrCodeLoginSupport::Unsupported`]. Generating a QR code is supported
+     * if the homeserver supports creating rendezvous sessions.
+     *
+     * Returns an error if the support can't be fetched from the homeserver,
+     * so that it can be retried later.
+     */
+open func checkQrLoginSupport()async throws  -> QrCodeLoginSupport  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_client_check_qr_login_support(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeQrCodeLoginSupport_lift,
+            errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
+    /**
      * Clear all the non-critical caches for this Client instance.
      *
      * WARNING: This will clear all the caches, including the base store (state
@@ -2284,9 +2511,9 @@ open func createRoom(request: CreateRoomParameters)async throws  -> String  {
     
     /**
      * Login using JWT This is an implementation of the custom_login
-     * https://docs.rs/matrix-sdk/latest/matrix_sdk/matrix_auth/struct.MatrixAuth.html#method.login_custom
+     * <https://docs.rs/matrix-sdk/latest/matrix_sdk/matrix_auth/struct.MatrixAuth.html#method.login_custom>
      * For more information on logging in with JWT:
-     * https://element-hq.github.io/synapse/latest/jwt.html
+     * <https://element-hq.github.io/synapse/latest/jwt.html>
      */
 open func customLoginWithJwt(jwt: String, initialDeviceName: String?, deviceId: String?)async throws   {
     return
@@ -2363,9 +2590,10 @@ open func deviceId()throws  -> String  {
      *
      * Some deployments must not emit any request to the well-known URI of
      * their domain. When disabled, [`Client::tile_server`] returns `None`,
-     * [`Client::well_known_rtc_transports`] returns an empty list, and
-     * [`Client::discover_rtc_transports`] doesn't fall back to the well-known
-     * `m.rtc_foci`, relying only on the MSC4143 discovery endpoint.
+     * [`matrix_sdk::Client::well_known_rtc_transports`] returns an empty list,
+     * and [`matrix_sdk::Client::discover_rtc_transports`] doesn't fall
+     * back to the well-known `m.rtc_foci`, relying only on the MSC4143
+     * discovery endpoint.
      */
 open func disableWellKnownLookup(disable: Bool)  {try! rustCall() {
         uniffiCallStatus in
@@ -2383,8 +2611,8 @@ open func disableWellKnownLookup(disable: Bool)  {try! rustCall() {
      * `GET /_matrix/client/v1/rtc/transports` endpoint (MSC4143). If the
      * homeserver doesn't implement that endpoint, this falls back to the
      * `m.rtc_foci` field of the well-known, unless well-known discovery was
-     * disabled with [`ClientBuilder::disable_well_known_lookup`] or
-     * [`Client::disable_well_known_lookup`].
+     * disabled with [`crate::ClientBuilder::disable_well_known_lookup`] or
+     * [`crate::Client::disable_well_known_lookup`].
      *
      * Returns `None` if neither source could provide transports, which is kept
      * distinct from an empty list, i.e. a homeserver that advertises no
@@ -2503,6 +2731,101 @@ open func fetchMediaPreviewConfig()async throws  -> MediaPreviewConfig?  {
 }
     
     /**
+     * Fetch the presence of a user from the homeserver.
+     */
+open func fetchPresence(userId: String)async throws  -> PresenceInfo  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_client_fetch_presence(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(userId)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypePresenceInfo_lift,
+            errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
+    /**
+     * Fetch the server's message retention policy configuration.
+     *
+     * Returns the server-level retention policy limits and any per-room
+     * overrides defined by the server, or `None` if the homeserver doesn't
+     * implement the endpoint.
+     *
+     * This always makes a request to the homeserver. On success, the
+     * response is stored in the client's cache and persisted in the state
+     * store, so it can be read with [`Client::retention_configuration`],
+     * even after a restart without connectivity.
+     *
+     * See
+     * [MSC1763](https://github.com/matrix-org/matrix-spec-proposals/pull/1763)
+     * for more info.
+     */
+open func fetchRetentionConfiguration()async throws  -> RetentionConfiguration?  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_client_fetch_retention_configuration(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionTypeRetentionConfiguration.lift,
+            errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
+    /**
+     * Get a media file's content from the cache only, without fetching it from
+     * the network.
+     *
+     * Returns `None` if it isn't cached.
+     */
+open func getCachedMediaContent(mediaSource: MediaSource)async throws  -> Data?  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_client_get_cached_media_content(
+                        self.uniffiCloneHandle(),FfiConverterTypeMediaSource_lower(mediaSource)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionData.lift,
+            errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
+    /**
+     * Get a media thumbnail from the cache only, without fetching it from the
+     * network.
+     *
+     * Returns `None` if it isn't cached.
+     */
+open func getCachedMediaThumbnail(mediaSource: MediaSource, width: UInt64, height: UInt64, animated: Bool = false)async throws  -> Data?  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_client_get_cached_media_thumbnail(
+                        self.uniffiCloneHandle(),FfiConverterTypeMediaSource_lower(mediaSource),FfiConverterUInt64.lower(width),FfiConverterUInt64.lower(height),FfiConverterBool.lower(animated)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionData.lift,
+            errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
+    /**
      * Get the first existing DM room with the given user, if any.
      */
 open func getDmRoom(userId: String)throws  -> Room?  {
@@ -2589,12 +2912,12 @@ open func getMaxMediaUploadSize()async throws  -> UInt64  {
         )
 }
     
-open func getMediaContent(mediaSource: MediaSource)async throws  -> Data  {
+open func getMediaContent(mediaSource: MediaSource, progressWatcher: ProgressWatcher?)async throws  -> Data  {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_matrix_sdk_ffi_fn_method_client_get_media_content(
-                        self.uniffiCloneHandle(),FfiConverterTypeMediaSource_lower(mediaSource)
+                        self.uniffiCloneHandle(),FfiConverterTypeMediaSource_lower(mediaSource),FfiConverterOptionCallbackInterfaceProgressWatcher.lower(progressWatcher)
                 )
             },
             pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
@@ -2610,12 +2933,12 @@ open func getMediaContent(mediaSource: MediaSource)async throws  -> Data  {
      *
      * Not available on Wasm platforms, due to lack of accessible file system.
      */
-open func getMediaFile(mediaSource: MediaSource, filename: String?, mimeType: String, useCache: Bool, tempDir: String?)async throws  -> MediaFileHandle  {
+open func getMediaFile(mediaSource: MediaSource, filename: String?, mimeType: String, useCache: Bool, tempDir: String?, progressWatcher: ProgressWatcher?)async throws  -> MediaFileHandle  {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_matrix_sdk_ffi_fn_method_client_get_media_file(
-                        self.uniffiCloneHandle(),FfiConverterTypeMediaSource_lower(mediaSource),FfiConverterOptionString.lower(filename),FfiConverterString.lower(mimeType),FfiConverterBool.lower(useCache),FfiConverterOptionString.lower(tempDir)
+                        self.uniffiCloneHandle(),FfiConverterTypeMediaSource_lower(mediaSource),FfiConverterOptionString.lower(filename),FfiConverterString.lower(mimeType),FfiConverterBool.lower(useCache),FfiConverterOptionString.lower(tempDir),FfiConverterOptionCallbackInterfaceProgressWatcher.lower(progressWatcher)
                 )
             },
             pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_u64,
@@ -2646,18 +2969,40 @@ open func getMediaPreviewDisplayPolicy()async throws  -> MediaPreviews?  {
         )
 }
     
-open func getMediaThumbnail(mediaSource: MediaSource, width: UInt64, height: UInt64)async throws  -> Data  {
+open func getMediaThumbnail(mediaSource: MediaSource, width: UInt64, height: UInt64, animated: Bool = false)async throws  -> Data  {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_matrix_sdk_ffi_fn_method_client_get_media_thumbnail(
-                        self.uniffiCloneHandle(),FfiConverterTypeMediaSource_lower(mediaSource),FfiConverterUInt64.lower(width),FfiConverterUInt64.lower(height)
+                        self.uniffiCloneHandle(),FfiConverterTypeMediaSource_lower(mediaSource),FfiConverterUInt64.lower(width),FfiConverterUInt64.lower(height),FfiConverterBool.lower(animated)
                 )
             },
             pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
             completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
             freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
             liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
+    /**
+     * Gets the rooms the current user shares with `user_id`.
+     *
+     * Pass the `next_batch` of a previous result as `from` to get the next
+     * batch, or `None` for the first one.
+     */
+open func getMutualRooms(userId: String, from: String?)async throws  -> MutualRooms  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_client_get_mutual_rooms(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(userId),FfiConverterOptionString.lower(from)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeMutualRooms_lift,
             errorHandler: FfiConverterTypeClientError_lift
         )
 }
@@ -2811,32 +3156,6 @@ open func getStoreSizes()async throws  -> StoreSizes  {
 }
     
     /**
-     * Allows generic GET requests to be made through the SDK's internal HTTP
-     * client. This is useful when the caller's native HTTP client wouldn't
-     * have the same configuration (such as certificates, proxies, etc.) This
-     * method returns the raw bytes of the response, so that any kind of
-     * resource can be fetched including images, files, etc.
-     *
-     * Note: When an HTTP error occurs, the error response can be found in the
-     * `ClientError::Generic`'s `details` field.
-     */
-open func getUrl(url: String)async throws  -> Data  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_matrix_sdk_ffi_fn_method_client_get_url(
-                        self.uniffiCloneHandle(),FfiConverterString.lower(url)
-                )
-            },
-            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterData.lift,
-            errorHandler: FfiConverterTypeClientError_lift
-        )
-}
-    
-    /**
      * Get the homeserver-generated preview for a URL, as OpenGraph JSON.
      *
      * # Arguments
@@ -2929,6 +3248,19 @@ open func homeserverLoginDetails()async  -> HomeserverLoginDetails  {
         )
 }
     
+    /**
+     * The [`HttpClient`] used by this client, sharing its HTTP settings,
+     * request config and concurrency limits.
+     */
+open func httpClient() -> HttpClient  {
+    return try!  FfiConverterTypeHttpClient_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_client_http_client(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
 open func ignoreUser(userId: String)async throws   {
     return
         try  await uniffiRustCallAsync(
@@ -2968,7 +3300,7 @@ open func ignoredUsers()async throws  -> [String]  {
      * `GET /_matrix/client/v1/rtc/transports` endpoint (MSC4143). If the
      * homeserver doesn't implement it, the well-known `m.rtc_foci` are used as
      * a fallback, unless well-known discovery was disabled with
-     * [`ClientBuilder::disable_well_known_lookup`] or
+     * [`crate::ClientBuilder::disable_well_known_lookup`] or
      * [`Client::disable_well_known_lookup`].
      *
      * Both the `m.livekit` and the legacy `livekit` transport types count as
@@ -2991,13 +3323,13 @@ open func isLivekitRtcSupported()async throws  -> Bool  {
 }
     
     /**
-     * Checks if the server supports login using a QR code.
+     * Checks if the server supports the mutual rooms API.
      */
-open func isLoginWithQrCodeSupported()async throws  -> Bool  {
+open func isMutualRoomsApiSupported()async throws  -> Bool  {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
-                uniffi_matrix_sdk_ffi_fn_method_client_is_login_with_qr_code_supported(
+                uniffi_matrix_sdk_ffi_fn_method_client_is_mutual_rooms_api_supported(
                         self.uniffiCloneHandle()
                 )
             },
@@ -3036,6 +3368,25 @@ open func isReportRoomApiSupported()async throws  -> Bool  {
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_matrix_sdk_ffi_fn_method_client_is_report_room_api_supported(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_i8,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_i8,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_i8,
+            liftFunc: FfiConverterBool.lift,
+            errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
+    /**
+     * Checks if the server supports the report user API.
+     */
+open func isReportUserApiSupported()async throws  -> Bool  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_client_is_report_user_api_supported(
                         self.uniffiCloneHandle()
                 )
             },
@@ -3265,7 +3616,7 @@ open func logout()async throws   {
      * all events in a room including those inside threads.
      *
      * This is useful to mitigate backend led wrong iOS app badges and work
-     * around https://github.com/element-hq/element-x-ios/issues/3151
+     * around <https://github.com/element-hq/element-x-ios/issues/3151>
      */
 open func markAllRoomsAsRead()async throws   {
     return
@@ -3520,6 +3871,22 @@ open func removeAvatar()async throws   {
         )
 }
     
+open func reportUser(userId: String, reason: String)async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_client_report_user(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(userId),FfiConverterString.lower(reason)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
 open func requestOpenidToken()async throws  -> OpenIdToken  {
     return
         try  await uniffiRustCallAsync(
@@ -3667,6 +4034,37 @@ open func resume()async throws   {
             completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_void,
             freeFunc: ffi_matrix_sdk_ffi_rust_future_free_void,
             liftFunc: { $0 },
+            errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
+    /**
+     * Get the server's message retention policy configuration, from the cache
+     * if possible.
+     *
+     * If the cached value is missing or older than 6 hours, it is re-fetched
+     * from the homeserver with [`Client::fetch_retention_configuration`]. If
+     * that request fails (e.g. because there is no connectivity) and a stale
+     * value is cached, the stale value is returned instead. The only
+     * exception is when the homeserver doesn't implement the endpoint, in
+     * which case `None` is always returned.
+     *
+     * See
+     * [MSC1763](https://github.com/matrix-org/matrix-spec-proposals/pull/1763)
+     * for more info.
+     */
+open func retentionConfiguration()async throws  -> RetentionConfiguration?  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_client_retention_configuration(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionTypeRetentionConfiguration.lift,
             errorHandler: FfiConverterTypeClientError_lift
         )
 }
@@ -4598,8 +4996,7 @@ open func uploadMedia(mimeType: String, data: Data, progressWatcher: ProgressWat
      * by the spec as external providers all have their own way to handle the
      * hint. However, it should be noted that when providing a user ID as a
      * hint for MAS (with no upstream provider), then the format to use is
-     * defined by [MSC4198]:
-     * https://github.com/matrix-org/matrix-spec-proposals/pull/4198
+     * defined by [MSC4198].
      *
      * - `device_id` - The unique ID that will be associated with the session.
      * If not set, a random one will be generated. It can be an existing
@@ -4612,6 +5009,8 @@ open func uploadMedia(mimeType: String, data: Data, progressWatcher: ProgressWat
      * and the device ID according to the
      * [specification](https://spec.matrix.org/v1.15/client-server-api/#allocated-scope-tokens)
      * are always requested.
+     *
+     * [MSC4198]: https://github.com/matrix-org/matrix-spec-proposals/pull/4198
      */
 open func urlForOauth(oauthConfiguration: OAuthConfiguration, prompt: OAuthPrompt?, loginHint: String?, deviceId: String?, additionalScopes: [String]?)async throws  -> OAuthAuthorizationData  {
     return
@@ -4648,6 +5047,31 @@ open func userIdServerName()throws  -> String  {
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Checks if this client can grant a login to a new client by
+     * generating a QR code.
+     *
+     * This is only meant for an existing client that is logged in,
+     * despite its name. It is equivalent to checking whether
+     * [`Client::check_qr_grant_login_support()`] returns
+     * `QrCodeLoginSupport::ScanAndGenerate`.
+     */
+open func isLoginWithQrCodeSupported()async throws  -> Bool  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_client_is_login_with_qr_code_supported(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_i8,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_i8,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_i8,
+            liftFunc: FfiConverterBool.lift,
+            errorHandler: FfiConverterTypeClientError_lift
+        )
 }
     
     /**
@@ -4695,8 +5119,9 @@ open func getRecentEmojis()async throws  -> [RecentEmoji]  {
      *
      * The search service aggregates results of different kinds (currently only
      * messages) into a single reactive, paginated list of typed
-     * [`SearchResult`]s. Call [`SearchService::set_query`] to start or update
-     * the search, then [`SearchService::paginate`] to load more results.
+     * [`SearchServiceResult`]s. Call [`SearchService::set_query`] to start or
+     * update the search, then [`SearchService::paginate`] to load more
+     * results.
      */
 open func searchService() -> SearchService  {
     return try!  FfiConverterTypeSearchService_lift(try! rustCall() {
@@ -4733,6 +5158,24 @@ open func uploadEncryptedMedia(data: Data)async throws  -> EncryptedUpload  {
             liftFunc: FfiConverterTypeEncryptedUpload_lift,
             errorHandler: FfiConverterTypeClientError_lift
         )
+}
+    
+    /**
+     * The history of the account's calls, the same for as long as the app
+     * holds it ([`SpiralCallHistory`]); the first to ask starts it, so
+     * that the badge is right without the tab. None before sign-in.
+     *
+     * For the app's own client only: never in a notification extension's
+     * process, nor for a second client on the same store. One client writes
+     * what is stored of it.
+     */
+open func spiralCallHistory() -> SpiralCallHistory?  {
+    return try!  FfiConverterOptionTypeSpiralCallHistory.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_client_spiral_call_history(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -4788,6 +5231,11 @@ open func spiralPlatformSync(config: SpiralPlatformConfig, me: String, effects: 
      * artifact is fetched anew in each app session; the app keeps what it
      * read in memory, keyed by digest and source. The caller adds no check
      * of its own on the size: `spiral_post_open` weighs it again.
+     *
+     * Only a media on the session's own server is read, the server name of
+     * its user ID; a source naming any other is `NotFound`, with no request.
+     * The timeline reads a draft's `file` without knowing the server
+     * (`MessageType::InteractiveDraft`), so this is where its server is held.
      */
 open func spiralPostArtifactFetch(source: MediaSource)async throws  -> Data  {
     return
@@ -4975,8 +5423,6 @@ public func FfiConverterTypeClient_lower(_ value: Client) -> UInt64 {
 
 public protocol ClientBuilderProtocol: AnyObject, Sendable {
     
-    func addRootCertificates(certificates: [Data])  -> ClientBuilder
-    
     /**
      * Automatically create a backup version if no backup exists.
      */
@@ -5002,15 +5448,6 @@ public protocol ClientBuilderProtocol: AnyObject, Sendable {
     func decryptionSettings(decryptionSettings: DecryptionSettings)  -> ClientBuilder
     
     func disableAutomaticTokenRefresh()  -> ClientBuilder
-    
-    /**
-     * Don't trust any system root certificates, only trust the certificates
-     * provided through
-     * [`add_root_certificates`][ClientBuilder::add_root_certificates].
-     */
-    func disableBuiltInRootCertificates()  -> ClientBuilder
-    
-    func disableSslVerification()  -> ClientBuilder
     
     /**
      * Disable all the `.well-known/matrix/client` lookups, both the one
@@ -5066,11 +5503,16 @@ public protocol ClientBuilderProtocol: AnyObject, Sendable {
     func homeserverUrl(url: String)  -> ClientBuilder
     
     /**
+     * Configure the HTTP client: proxy, user agent, TLS settings and extra
+     * root certificates. Timeouts are set with
+     * [`ClientBuilder::request_config`].
+     */
+    func httpSettings(settings: HttpSettings)  -> ClientBuilder
+    
+    /**
      * Use in-memory session storage.
      */
     func inMemoryStore()  -> ClientBuilder
-    
-    func proxy(url: String)  -> ClientBuilder
     
     /**
      * Add a default request config to this client.
@@ -5103,7 +5545,7 @@ public protocol ClientBuilderProtocol: AnyObject, Sendable {
      *
      * When building a client for restoration, prefer to use
      * [`Self::homeserver_url`] as the restoration will pick up the user ID
-     * from the [`Session`], and using this will result in a needless request
+     * from the session, and using this will result in a needless request
      * to re-discover the homeserver.
      *
      * The following methods are mutually exclusive: [`Self::homeserver_url`],
@@ -5175,7 +5617,10 @@ public protocol ClientBuilderProtocol: AnyObject, Sendable {
      * notification process for example.
      *
      * It disables the Event Cache and the Latest Events, see
-     * [`matrix_sdk::ClientBuilder::with_event_cache`].
+     * [`matrix_sdk::ClientBuilder::with_event_cache`]. With a SQLite store,
+     * it also stops existing databases from being converted to incremental
+     * auto-vacuum, see
+     * `matrix_sdk_sqlite::SqliteStoreConfig::convert_to_incremental_auto_vacuum`.
      */
     func systemIsMemoryConstrained()  -> ClientBuilder
     
@@ -5184,8 +5629,6 @@ public protocol ClientBuilderProtocol: AnyObject, Sendable {
      * experimental support for MSC4306 (threads subscriptions) or not.
      */
     func threadsEnabled(enabled: Bool, threadSubscriptions: Bool)  -> ClientBuilder
-    
-    func userAgent(userAgent: String)  -> ClientBuilder
     
     /**
      * Set up the search index store for this client, which is used to store
@@ -5263,16 +5706,6 @@ public convenience init() {
 
     
 
-    
-open func addRootCertificates(certificates: [Data]) -> ClientBuilder  {
-    return try!  FfiConverterTypeClientBuilder_lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_matrix_sdk_ffi_fn_method_clientbuilder_add_root_certificates(
-            self.uniffiCloneHandle(),
-        FfiConverterSequenceData.lower(certificates),uniffiCallStatus
-    )
-})
-}
     
     /**
      * Automatically create a backup version if no backup exists.
@@ -5356,29 +5789,6 @@ open func disableAutomaticTokenRefresh() -> ClientBuilder  {
     return try!  FfiConverterTypeClientBuilder_lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_matrix_sdk_ffi_fn_method_clientbuilder_disable_automatic_token_refresh(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
-}
-    
-    /**
-     * Don't trust any system root certificates, only trust the certificates
-     * provided through
-     * [`add_root_certificates`][ClientBuilder::add_root_certificates].
-     */
-open func disableBuiltInRootCertificates() -> ClientBuilder  {
-    return try!  FfiConverterTypeClientBuilder_lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_matrix_sdk_ffi_fn_method_clientbuilder_disable_built_in_root_certificates(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
-}
-    
-open func disableSslVerification() -> ClientBuilder  {
-    return try!  FfiConverterTypeClientBuilder_lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_matrix_sdk_ffi_fn_method_clientbuilder_disable_ssl_verification(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
@@ -5478,6 +5888,21 @@ open func homeserverUrl(url: String) -> ClientBuilder  {
 }
     
     /**
+     * Configure the HTTP client: proxy, user agent, TLS settings and extra
+     * root certificates. Timeouts are set with
+     * [`ClientBuilder::request_config`].
+     */
+open func httpSettings(settings: HttpSettings) -> ClientBuilder  {
+    return try!  FfiConverterTypeClientBuilder_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_clientbuilder_http_settings(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeHttpSettings_lower(settings),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Use in-memory session storage.
      */
 open func inMemoryStore() -> ClientBuilder  {
@@ -5485,16 +5910,6 @@ open func inMemoryStore() -> ClientBuilder  {
         uniffiCallStatus in
     uniffi_matrix_sdk_ffi_fn_method_clientbuilder_in_memory_store(
             self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
-}
-    
-open func proxy(url: String) -> ClientBuilder  {
-    return try!  FfiConverterTypeClientBuilder_lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_matrix_sdk_ffi_fn_method_clientbuilder_proxy(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(url),uniffiCallStatus
     )
 })
 }
@@ -5554,7 +5969,7 @@ open func serverName(serverName: String) -> ClientBuilder  {
      *
      * When building a client for restoration, prefer to use
      * [`Self::homeserver_url`] as the restoration will pick up the user ID
-     * from the [`Session`], and using this will result in a needless request
+     * from the session, and using this will result in a needless request
      * to re-discover the homeserver.
      *
      * The following methods are mutually exclusive: [`Self::homeserver_url`],
@@ -5683,7 +6098,10 @@ open func sqliteStore(config: SqliteStoreBuilder) -> ClientBuilder  {
      * notification process for example.
      *
      * It disables the Event Cache and the Latest Events, see
-     * [`matrix_sdk::ClientBuilder::with_event_cache`].
+     * [`matrix_sdk::ClientBuilder::with_event_cache`]. With a SQLite store,
+     * it also stops existing databases from being converted to incremental
+     * auto-vacuum, see
+     * `matrix_sdk_sqlite::SqliteStoreConfig::convert_to_incremental_auto_vacuum`.
      */
 open func systemIsMemoryConstrained() -> ClientBuilder  {
     return try!  FfiConverterTypeClientBuilder_lift(try! rustCall() {
@@ -5705,16 +6123,6 @@ open func threadsEnabled(enabled: Bool, threadSubscriptions: Bool) -> ClientBuil
             self.uniffiCloneHandle(),
         FfiConverterBool.lower(enabled),
         FfiConverterBool.lower(threadSubscriptions),uniffiCallStatus
-    )
-})
-}
-    
-open func userAgent(userAgent: String) -> ClientBuilder  {
-    return try!  FfiConverterTypeClientBuilder_lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_matrix_sdk_ffi_fn_method_clientbuilder_user_agent(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(userAgent),uniffiCallStatus
     )
 })
 }
@@ -6121,11 +6529,12 @@ public protocol EncryptionProtocol: AnyObject, Sendable {
     func backupStateListener(listener: BackupStateListener)  -> TaskHandle
     
     /**
-     * Build a fresh dehydrated device, encrypt it with the supplied pickle
-     * key, and upload it to the homeserver. Returns the new device ID.
+     * Build a fresh dehydrated device, encrypt it with the supplied
+     * dehydration key, and upload it to the homeserver. Returns the new device
+     * ID.
      *
-     * The pickle key is a 32-byte secret, base64 encoded. Callers are
-     * responsible for storing the pickle key safely (typically in Secret
+     * The dehydration key is a 32-byte secret, base64 encoded. Callers are
+     * responsible for storing the dehydration key safely (typically in Secret
      * Storage via [`Encryption::start_dehydrated_devices`]).
      */
     func createDehydratedDevice(displayName: String?, pickleKey: String) async throws  -> String
@@ -6177,6 +6586,8 @@ public protocol EncryptionProtocol: AnyObject, Sendable {
      */
     func enableRecovery(waitForBackupsToUpload: Bool, key: SecretStorageKey?, progressListener: EnableRecoveryProgressListener) async throws  -> String
     
+    func exportRoomKeys(path: String, passphrase: String) async throws 
+    
     /**
      * Does the user have devices, other than the current one, that the
      * current device can verify against?
@@ -6185,6 +6596,8 @@ public protocol EncryptionProtocol: AnyObject, Sendable {
      * Olm (have a Curve25519 key), and must not be a dehydrated device.
      */
     func hasDevicesToVerifyAgainst() async throws  -> Bool
+    
+    func importRoomKeys(path: String, passphrase: String) async throws  -> RoomKeyImportSummary
     
     /**
      * This method will import all the private cross-signing keys and the
@@ -6251,8 +6664,9 @@ public protocol EncryptionProtocol: AnyObject, Sendable {
     func resetRecoveryKey() async throws  -> String
     
     /**
-     * Start using dehydrated devices for this client, resolving the pickle key
-     * through Secret Storage and scheduling weekly rotation.
+     * Start using dehydrated devices for this client, resolving the
+     * dehydration key through Secret Storage and scheduling weekly
+     * rotation.
      *
      * The Rust-side copy of the recovery key is zeroized after Secret Storage
      * has been unlocked; the caller keeps responsibility for the string it
@@ -6301,6 +6715,18 @@ public protocol EncryptionProtocol: AnyObject, Sendable {
      * was running in the background.
      */
     func waitForE2eeInitializationTasks() async 
+    
+    /**
+     * `recover`, whose failure says whether the key was refused. For a person
+     * who checks that the key they kept is the right one.
+     */
+    func spiralRecover(recoveryKey: String) async throws 
+    
+    /**
+     * `recover_and_fix_backup`, whose failure says whether the key was
+     * refused. For a person who confirms their account on this device.
+     */
+    func spiralRecoverAndFixBackup(recoveryKey: String) async throws 
     
 }
 open class Encryption: EncryptionProtocol, @unchecked Sendable {
@@ -6403,11 +6829,12 @@ open func backupStateListener(listener: BackupStateListener) -> TaskHandle  {
 }
     
     /**
-     * Build a fresh dehydrated device, encrypt it with the supplied pickle
-     * key, and upload it to the homeserver. Returns the new device ID.
+     * Build a fresh dehydrated device, encrypt it with the supplied
+     * dehydration key, and upload it to the homeserver. Returns the new device
+     * ID.
      *
-     * The pickle key is a 32-byte secret, base64 encoded. Callers are
-     * responsible for storing the pickle key safely (typically in Secret
+     * The dehydration key is a 32-byte secret, base64 encoded. Callers are
+     * responsible for storing the dehydration key safely (typically in Secret
      * Storage via [`Encryption::start_dehydrated_devices`]).
      */
 open func createDehydratedDevice(displayName: String?, pickleKey: String)async throws  -> String  {
@@ -6567,6 +6994,22 @@ open func enableRecovery(waitForBackupsToUpload: Bool, key: SecretStorageKey?, p
         )
 }
     
+open func exportRoomKeys(path: String, passphrase: String)async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_encryption_export_room_keys(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(path),FfiConverterString.lower(passphrase)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
     /**
      * Does the user have devices, other than the current one, that the
      * current device can verify against?
@@ -6587,6 +7030,22 @@ open func hasDevicesToVerifyAgainst()async throws  -> Bool  {
             freeFunc: ffi_matrix_sdk_ffi_rust_future_free_i8,
             liftFunc: FfiConverterBool.lift,
             errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
+open func importRoomKeys(path: String, passphrase: String)async throws  -> RoomKeyImportSummary  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_encryption_import_room_keys(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(path),FfiConverterString.lower(passphrase)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeRoomKeyImportSummary_lift,
+            errorHandler: FfiConverterTypeRoomKeyImportError_lift
         )
 }
     
@@ -6796,8 +7255,9 @@ open func resetRecoveryKey()async throws  -> String  {
 }
     
     /**
-     * Start using dehydrated devices for this client, resolving the pickle key
-     * through Secret Storage and scheduling weekly rotation.
+     * Start using dehydrated devices for this client, resolving the
+     * dehydration key through Secret Storage and scheduling weekly
+     * rotation.
      *
      * The Rust-side copy of the recovery key is zeroized after Secret Storage
      * has been unlocked; the caller keeps responsibility for the string it
@@ -6922,6 +7382,46 @@ open func waitForE2eeInitializationTasks()async   {
             liftFunc: { $0 },
             errorHandler: nil
             
+        )
+}
+    
+    /**
+     * `recover`, whose failure says whether the key was refused. For a person
+     * who checks that the key they kept is the right one.
+     */
+open func spiralRecover(recoveryKey: String)async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_encryption_spiral_recover(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(recoveryKey)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSpiralRecoveryError_lift
+        )
+}
+    
+    /**
+     * `recover_and_fix_backup`, whose failure says whether the key was
+     * refused. For a person who confirms their account on this device.
+     */
+open func spiralRecoverAndFixBackup(recoveryKey: String)async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_encryption_spiral_recover_and_fix_backup(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(recoveryKey)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSpiralRecoveryError_lift
         )
 }
     
@@ -7854,6 +8354,279 @@ public func FfiConverterTypeHomeserverLoginDetails_lower(_ value: HomeserverLogi
 
 
 
+public protocol HttpCertificateProtocol: AnyObject, Sendable {
+    
+}
+open class HttpCertificate: HttpCertificateProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_matrix_sdk_ffi_fn_clone_httpcertificate(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_matrix_sdk_ffi_fn_free_httpcertificate(handle, $0) }
+    }
+
+    
+public static func fromBytes(bytes: Data)throws  -> HttpCertificate  {
+    return try  FfiConverterTypeHttpCertificate_lift(try rustCallWithError(FfiConverterTypeHttpClientError_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_constructor_httpcertificate_from_bytes(
+        FfiConverterData.lower(bytes),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHttpCertificate: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = HttpCertificate
+
+    public static func lift(_ handle: UInt64) throws -> HttpCertificate {
+        return HttpCertificate(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: HttpCertificate) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HttpCertificate {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: HttpCertificate, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHttpCertificate_lift(_ handle: UInt64) throws -> HttpCertificate {
+    return try FfiConverterTypeHttpCertificate.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHttpCertificate_lower(_ value: HttpCertificate) -> UInt64 {
+    return FfiConverterTypeHttpCertificate.lower(value)
+}
+
+
+
+
+
+
+/**
+ * A standalone HTTP client, configured with the same [`HttpSettings`] and
+ * [`RequestConfig`] as the ones used by a `Client`, including its retry
+ * behaviour, certificates, user-agent, etc.
+ */
+public protocol HttpClientProtocol: AnyObject, Sendable {
+    
+    /**
+     * Send a `GET` request to `url` and return the raw bytes of the
+     * response.
+     *
+     * Note: When an HTTP error occurs, the error response can be found in the
+     * `HttpClientError::GetUrl`'s `details` field.
+     */
+    func getUrl(url: String) async throws  -> Data
+    
+}
+/**
+ * A standalone HTTP client, configured with the same [`HttpSettings`] and
+ * [`RequestConfig`] as the ones used by a `Client`, including its retry
+ * behaviour, certificates, user-agent, etc.
+ */
+open class HttpClient: HttpClientProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_matrix_sdk_ffi_fn_clone_httpclient(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_matrix_sdk_ffi_fn_free_httpclient(handle, $0) }
+    }
+
+    
+public static func fromSettings(httpSettings: HttpSettings, requestConfig: RequestConfig)throws  -> HttpClient  {
+    return try  FfiConverterTypeHttpClient_lift(try rustCallWithError(FfiConverterTypeHttpClientError_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_constructor_httpclient_from_settings(
+        FfiConverterTypeHttpSettings_lower(httpSettings),
+        FfiConverterTypeRequestConfig_lower(requestConfig),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+    /**
+     * Send a `GET` request to `url` and return the raw bytes of the
+     * response.
+     *
+     * Note: When an HTTP error occurs, the error response can be found in the
+     * `HttpClientError::GetUrl`'s `details` field.
+     */
+open func getUrl(url: String)async throws  -> Data  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_httpclient_get_url(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(url)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeHttpClientError_lift
+        )
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHttpClient: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = HttpClient
+
+    public static func lift(_ handle: UInt64) throws -> HttpClient {
+        return HttpClient(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: HttpClient) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HttpClient {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: HttpClient, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHttpClient_lift(_ handle: UInt64) throws -> HttpClient {
+    return try FfiConverterTypeHttpClient.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHttpClient_lower(_ value: HttpClient) -> UInt64 {
+    return FfiConverterTypeHttpClient.lower(value)
+}
+
+
+
+
+
+
 public protocol IdentityResetHandleProtocol: AnyObject, Sendable {
     
     /**
@@ -8385,6 +9158,15 @@ public func FfiConverterTypeKnockRequestActions_lower(_ value: KnockRequestActio
  */
 public protocol LazyTimelineItemProviderProtocol: AnyObject, Sendable {
     
+    /**
+     * Whether what this item shows came in the clear: false while it is being
+     * sent from here, and for one this device couldn't decrypt. An edit
+     * applied to the item counts as what it shows: an encrypted one shows
+     * what its sender encrypted, and one in the clear is never applied to an
+     * encrypted item.
+     */
+    func cameInClear()  -> Bool
+    
     func containsOnlyEmojis()  -> Bool
     
     /**
@@ -8466,6 +9248,22 @@ open class LazyTimelineItemProvider: LazyTimelineItemProviderProtocol, @unchecke
 
     
 
+    
+    /**
+     * Whether what this item shows came in the clear: false while it is being
+     * sent from here, and for one this device couldn't decrypt. An edit
+     * applied to the item counts as what it shows: an encrypted one shows
+     * what its sender encrypted, and one in the clear is never applied to an
+     * encrypted item.
+     */
+open func cameInClear() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_lazytimelineitemprovider_came_in_clear(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
     
 open func containsOnlyEmojis() -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
@@ -9339,15 +10137,16 @@ public protocol MatrixRtcSessionProtocol: AnyObject, Sendable {
      * membership.
      *
      * The SDK bounds the join itself: a ring's member read at 10 s, the
-     * start of the ring at 20 s from the join's start, the ring request at
-     * 8 s, and the waits for the delayed leave's staging (4 s) and the
-     * first key round (3 s), which carry on in the background. A failed join
-     * answers within 33 s (25 s when it failed before ringing), a
-     * successful one within 35 s. Nothing is published or rung after it
-     * has answered, after a [`Self::leave`] while it joined, or after this
-     * future was cancelled; what it may have published is withdrawn. A
-     * caller that keeps its own bound around this call should only use one
-     * longer than these (40 s), as an outer ceiling.
+     * start of the ring at 20 s from the join's start, the ring (in an
+     * encrypted room with the sharing of its key) at 8 s, and the waits for
+     * the delayed leave's staging (4 s) and the first key round (3 s),
+     * which carry on in the background. A failed join answers within 33 s
+     * (25 s when it failed before ringing), a successful one within 35 s.
+     * Nothing is published or rung after it has answered, after a
+     * [`Self::leave`] while it joined, or after this future was cancelled;
+     * what it may have published is withdrawn. A caller that keeps its own
+     * bound around this call should only use one longer than these (40 s),
+     * as an outer ceiling.
      *
      * When a join cancelled after it joined left its call for this one to
      * take out, that call's `Ended` arrives while this call runs, before
@@ -9492,15 +10291,16 @@ open func isJoined()async  -> Bool  {
      * membership.
      *
      * The SDK bounds the join itself: a ring's member read at 10 s, the
-     * start of the ring at 20 s from the join's start, the ring request at
-     * 8 s, and the waits for the delayed leave's staging (4 s) and the
-     * first key round (3 s), which carry on in the background. A failed join
-     * answers within 33 s (25 s when it failed before ringing), a
-     * successful one within 35 s. Nothing is published or rung after it
-     * has answered, after a [`Self::leave`] while it joined, or after this
-     * future was cancelled; what it may have published is withdrawn. A
-     * caller that keeps its own bound around this call should only use one
-     * longer than these (40 s), as an outer ceiling.
+     * start of the ring at 20 s from the join's start, the ring (in an
+     * encrypted room with the sharing of its key) at 8 s, and the waits for
+     * the delayed leave's staging (4 s) and the first key round (3 s),
+     * which carry on in the background. A failed join answers within 33 s
+     * (25 s when it failed before ringing), a successful one within 35 s.
+     * Nothing is published or rung after it has answered, after a
+     * [`Self::leave`] while it joined, or after this future was cancelled;
+     * what it may have published is withdrawn. A caller that keeps its own
+     * bound around this call should only use one longer than these (40 s),
+     * as an outer ceiling.
      *
      * When a join cancelled after it joined left its call for this one to
      * take out, that call's `Ended` arrives while this call runs, before
@@ -11663,6 +12463,18 @@ public protocol RoomProtocol: AnyObject, Sendable {
      */
     func markAsRead(receiptType: ReceiptType) async throws 
     
+    /**
+     * Get a `matrix:` URI permalink to an event in this room.
+     */
+    func matrixEventPermalink(eventId: String) async throws  -> String
+    
+    /**
+     * Get a `matrix:` URI permalink to this room.
+     *
+     * If `join` is true, the URI will contain the `action=join` parameter.
+     */
+    func matrixPermalink(join: Bool) async throws  -> String
+    
     func matrixToEventPermalink(eventId: String) async throws  -> String
     
     func matrixToPermalink() async throws  -> String
@@ -11833,7 +12645,8 @@ public protocol RoomProtocol: AnyObject, Sendable {
      * [`Timeline`] they belong to, e.g. marking a thread as read from its root
      * and latest event ids. Note that this won't check whether sending the
      * receipt is necessary or valid (i.e. it can move a receipt backwards);
-     * prefer [`Timeline::send_single_receipt`] when a timeline is available.
+     * prefer [`crate::Timeline::send_read_receipt`] when a timeline is
+     * available.
      */
     func sendSingleReceipt(receiptType: ReceiptType, thread: ReceiptThread, eventId: String) async throws 
     
@@ -11928,6 +12741,20 @@ public protocol RoomProtocol: AnyObject, Sendable {
      */
     func subscribeToCallDeclineEvents(rtcNotificationEventId: String, listener: CallDeclineListener) throws  -> TaskHandle
     
+    /**
+     * Subscribe to changes of the effective message retention policy of this
+     * room ([MSC1763](https://github.com/matrix-org/matrix-spec-proposals/pull/1763)).
+     *
+     * The listener is first called with the current effective retention
+     * policy, then whenever it changes, either because the cached homeserver
+     * retention configuration was updated or because the room's
+     * `m.room.retention` state event changed.
+     *
+     * This never makes a request to the homeserver. The policy is `None` while
+     * the homeserver's retention configuration was never fetched.
+     */
+    func subscribeToEffectiveRetention(listener: EffectiveRetentionListener)  -> TaskHandle
+    
     func subscribeToIdentityStatusChanges(listener: IdentityStatusChangeListener) async throws  -> TaskHandle
     
     /**
@@ -11938,6 +12765,29 @@ public protocol RoomProtocol: AnyObject, Sendable {
      * subscribing, along with a [`TaskHandle`] to cancel the subscription.
      */
     func subscribeToKnockRequests(listener: KnockRequestsListener) async throws  -> TaskHandle
+    
+    /**
+     * Subscribe to the updates of this room's members.
+     *
+     * The listener is called whenever something happened that may change the
+     * members returned by [`Room::members_no_sync`]:
+     *
+     * - an `m.room.member` state event is received in a sync response,
+     * - an `m.room.power_levels` state event is received in a sync response,
+     * as it changes the members' power levels and roles,
+     * - the global profile of one of the members changes,
+     * - the whole list of members is reloaded from the homeserver.
+     *
+     * The listener carries no payload: the members should be reloaded with
+     * [`Room::members_no_sync`] when it is called. A reload may find that
+     * nothing changed.
+     *
+     * This is a simple substitution for the lack of a reactive room members
+     * API.
+     *
+     * Use the returned [`TaskHandle`] to cancel the subscription.
+     */
+    func subscribeToMembersUpdates(listener: RoomMembersUpdatesListener)  -> TaskHandle
     
     func subscribeToRoomInfoUpdates(listener: RoomInfoListener)  -> TaskHandle
     
@@ -12157,6 +13007,20 @@ public protocol RoomProtocol: AnyObject, Sendable {
     func sendStickyDelayedEvent(eventType: String, content: String, delayMs: UInt64, stickyDurationMs: UInt64, requestConfigOverride: RequestConfigOverride?) async throws  -> String
     
     /**
+     * Get the image packs that can be used in this room.
+     *
+     * The packs the user enabled globally come first, then the packs defined
+     * in this room, then the packs of the joined spaces it belongs to.
+     */
+    func availableImagePacks(spaceService: SpaceService) async throws  -> [ImagePack]
+    
+    /**
+     * Get all the image packs defined in this room, including the ones
+     * without images, to manage them. They are sorted by state key.
+     */
+    func roomImagePacks() async throws  -> [ImagePack]
+    
+    /**
      * Subscribe to the message-like events of the given type in this room.
      *
      * The listener is called with every event of that type that a sync brings
@@ -12246,7 +13110,9 @@ public protocol RoomProtocol: AnyObject, Sendable {
      * line for some language (`latest_event_message_types`), so a move with
      * no line never takes the room's last line or place, and a redacted one
      * gives them back to the event before it. A move lifts the room as a
-     * message does; it never counts as unread.
+     * message does; it never counts as unread. One in the clear in an
+     * encrypted room does neither, and has no line
+     * (`spiral_app_state::clear_action_counts`).
      */
     func spiralLatestMoveLine(language: String) async  -> SpiralMoveLine?
     
@@ -12331,6 +13197,13 @@ public protocol RoomProtocol: AnyObject, Sendable {
      * event JSON, so a caller can read custom content the typed FFI
      * `TimelineEvent` cannot represent.
      *
+     * An Interactive Post action a server could have written itself is left
+     * out: one that came in the clear, unless the room is known not to be
+     * encrypted (`spiral_app_state::clear_action_counts`). When one came and
+     * the room's encryption isn't known yet, it is asked of the server
+     * first; without an answer within 10 s the whole read fails, for a list
+     * with a move missing would read as complete.
+     *
      * Named apart from upstream's typed `load_or_fetch_event_with_relations`
      * (26.10), which cannot carry custom content.
      */
@@ -12345,6 +13218,66 @@ public protocol RoomProtocol: AnyObject, Sendable {
      * reason as [`Self::ignore_device_trust`].
      */
     func withdrawVerification(userIds: [String]) async throws 
+    
+    /**
+     * The room list's row when the room's latest event is a call
+     * notification (`latest_event()` with `RtcNotification` content): what
+     * it amounts to, as `spiral_call_of_content` says for the chat's tile,
+     * from the room's events on this device and its running call. `None`
+     * for any other latest event.
+     *
+     * The SDK remembers the answer as what the row shows and, once per
+     * client, starts what keeps it current: a decline, a join, a leave or a
+     * late decryption after the notification changes no latest event, so
+     * the SDK emits the room again in the room list when the answer moves
+     * away from what this last returned. A membership that expires without
+     * a leave changes no event: the row follows at the room's next update.
+     * `None` too when the notification's facts aren't all on this device
+     * (it lies behind a gap in the room's events): no answer rather than a
+     * guess.
+     */
+    func spiralLatestCall() async  -> SpiralCall?
+    
+    /**
+     * Where an incoming ring stands, to keep ringing or stop: whether the
+     * call it rang for is over. Read from the room's call memberships as
+     * this device stores them now; no request.
+     *
+     * - `caller_user_id`: who rang, the notification's sender.
+     * - `ring_ts`: the notification's `origin_server_ts`, in milliseconds.
+     * - `ring_event_id`: the notification's event ID, when known. The SDK
+     * reads the membership the notification refers to from it, so that
+     * another device of the caller leaving doesn't stop the ring.
+     *
+     * `Live` while the room has a call, `Ended` once the caller left the
+     * call (an emptied membership) or the room at or after the ring with no
+     * call left, `NotSyncedYet` otherwise: keep ringing until the ring's own
+     * lifetime ends. An agent of our server that didn't ring is nobody in a
+     * call: one with only such agents left is no call. A caller's
+     * membership published again after the ring (a camera toggle, a
+     * renewal) is never `Ended`. Ask again on the room's updates.
+     */
+    func spiralRingState(callerUserId: String, ringTs: UInt64, ringEventId: String?) async  -> SpiralRingState
+    
+    /**
+     * Declines a call and stops its ringing, as `decline_call` does, but
+     * sends the decline at once instead of queueing it.
+     *
+     * Use it in place of `decline_call`. The decline is the same event,
+     * encrypted in an encrypted room. It returns once the server has it, or
+     * within 20 s with an error; the call's tile shows it when its echo comes
+     * down the sync.
+     *
+     * Nothing of a failed decline is left in the room's send queue, so the
+     * chat's other messages go out as before. An encryption refusal
+     * (`InsecureDevices`, `IdentityViolations`, `CrossVerificationRequired`)
+     * may be resolved as for a post's write, then declined again;
+     * `Transient` is worth trying again while the call rings; `Failed` is not.
+     *
+     * - `rtc_notification_event_id` - the event id of the m.rtc.notification
+     * event.
+     */
+    func spiralDeclineCall(rtcNotificationEventId: String) async throws 
     
     /**
      * The room list's line when the room's latest event is a
@@ -12411,6 +13344,15 @@ public protocol RoomProtocol: AnyObject, Sendable {
     func spiralToolsRedactedMembership(eventId: String, userId: String, originServerTsMs: Int64) async throws  -> SpiralToolsTimelineEvent
     
     /**
+     * Whether `spiral_post_edit_content` would refuse to replace the post
+     * `event_id` with `post`, before the new artifact is uploaded: a post
+     * deleted or too large is told at once, with the same refusal. It reads
+     * the event the same way, and knows as little of the upload as
+     * `spiral_post_content_check`.
+     */
+    func spiralPostEditCheck(post: InteractivePostContent, eventId: String) async throws 
+    
+    /**
      * The `m.room.message` content, as JSON text, of an edit replacing the
      * post `event_id` in this room with `post` and its upload `file_json`:
      * what Element's `timeline.edit` builds and checks (the SDK's
@@ -12431,14 +13373,18 @@ public protocol RoomProtocol: AnyObject, Sendable {
      * event ID (`InvalidEventId`); a post and file `spiral_post_content_json`
      * would refuse other than for its size (`NotAPost`); the post's content
      * past `spiral_post_content_max_bytes()` (`TooLarge`). Then the event is
-     * read (the event cache, else the server): the server has no such
-     * event (`NotFound`); it could not be read or decrypted now
-     * (`ReadFailed`: try again, never an answer about the post); it was
-     * deleted (`Redacted`, whatever its type); it is a message but no post
-     * (`NotAPost`); someone else sent it (`NotAuthor`); it is no message
-     * (`NotEditable`). Last, the edit past
-     * `spiral_post_content_max_bytes()` (`TooLarge`): an edit carries the
-     * post's content twice, so it reaches the bound first.
+     * read from the server, since after a gap in the sync this device may not
+     * know of a deletion; what the event cache holds stands when it refuses
+     * the edit already, or when the server doesn't answer within 10 s. The
+     * server has no such event (`NotFound`); it could not be read or decrypted
+     * now (`ReadFailed`: try again, never an answer about the post); it
+     * was deleted (`Redacted`, whatever its type); it is a message but no
+     * post (`NotAPost`); someone else sent it (`NotAuthor`); it is no
+     * message (`NotEditable`), or a post sent in the clear in a room that
+     * is encrypted now, in whose place a new one is sent (`NotEditable`
+     * too). Last, the edit past `spiral_post_content_max_bytes()`
+     * (`TooLarge`): an edit carries the post's content twice, so it
+     * reaches the bound first.
      */
     func spiralPostEditContent(post: InteractivePostContent, fileJson: String, eventId: String) async throws  -> String
     
@@ -12466,6 +13412,24 @@ public protocol RoomProtocol: AnyObject, Sendable {
      * but can't be read (not decrypted, oversize, unreadable JSON), a read
      * without the draft, too many pages or too long
      * ([`SpiralThreadReadError`]).
+     *
+     * In an encrypted room a marker in the clear is passed over: a server can
+     * write one with the person's name on it. It fails when the room's
+     * encryption can't be read.
+     *
+     * `None` too when the post the marker names can't be updated, so the
+     * draft goes out as a new one: it was deleted, the server has no such
+     * event, its ID isn't one, it is no post of the person's, or it was sent
+     * in the clear in a room that is encrypted now (it isn't opened as it was
+     * sent, and an update would leave what came in the clear at its root). It
+     * is the rule of `spiral_post_edit_content`, so an app may read again
+     * after each of its refusals but `ReadFailed` and `TooLarge` (a
+     * `NotAPost` that refused the new content leaves the marker). That takes
+     * the post itself, in one request of up to 10 s: the event cache may have
+     * missed its deletion, so its copy is the answer only when it is refused
+     * already, or when the server has none. A post that couldn't be read or
+     * decrypted now, or whose room isn't joined, keeps its marker: a failed
+     * read is no answer. An older marker is never looked for.
      *
      * A known limit: the server picks the thread's events, so in an
      * encrypted room it could replay one of the person's own genuine
@@ -13384,6 +14348,46 @@ open func markAsRead(receiptType: ReceiptType)async throws   {
         )
 }
     
+    /**
+     * Get a `matrix:` URI permalink to an event in this room.
+     */
+open func matrixEventPermalink(eventId: String)async throws  -> String  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_room_matrix_event_permalink(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(eventId)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
+    /**
+     * Get a `matrix:` URI permalink to this room.
+     *
+     * If `join` is true, the URI will contain the `action=join` parameter.
+     */
+open func matrixPermalink(join: Bool)async throws  -> String  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_room_matrix_permalink(
+                        self.uniffiCloneHandle(),FfiConverterBool.lower(join)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
 open func matrixToEventPermalink(eventId: String)async throws  -> String  {
     return
         try  await uniffiRustCallAsync(
@@ -13876,7 +14880,8 @@ open func sendRaw(eventType: String, content: String, requestConfigOverride: Req
      * [`Timeline`] they belong to, e.g. marking a thread as read from its root
      * and latest event ids. Note that this won't check whether sending the
      * receipt is necessary or valid (i.e. it can move a receipt backwards);
-     * prefer [`Timeline::send_single_receipt`] when a timeline is available.
+     * prefer [`crate::Timeline::send_read_receipt`] when a timeline is
+     * available.
      */
 open func sendSingleReceipt(receiptType: ReceiptType, thread: ReceiptThread, eventId: String)async throws   {
     return
@@ -14148,6 +15153,28 @@ open func subscribeToCallDeclineEvents(rtcNotificationEventId: String, listener:
 })
 }
     
+    /**
+     * Subscribe to changes of the effective message retention policy of this
+     * room ([MSC1763](https://github.com/matrix-org/matrix-spec-proposals/pull/1763)).
+     *
+     * The listener is first called with the current effective retention
+     * policy, then whenever it changes, either because the cached homeserver
+     * retention configuration was updated or because the room's
+     * `m.room.retention` state event changed.
+     *
+     * This never makes a request to the homeserver. The policy is `None` while
+     * the homeserver's retention configuration was never fetched.
+     */
+open func subscribeToEffectiveRetention(listener: EffectiveRetentionListener) -> TaskHandle  {
+    return try!  FfiConverterTypeTaskHandle_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_room_subscribe_to_effective_retention(
+            self.uniffiCloneHandle(),
+        FfiConverterCallbackInterfaceEffectiveRetentionListener_lower(listener),uniffiCallStatus
+    )
+})
+}
+    
 open func subscribeToIdentityStatusChanges(listener: IdentityStatusChangeListener)async throws  -> TaskHandle  {
     return
         try  await uniffiRustCallAsync(
@@ -14185,6 +15212,37 @@ open func subscribeToKnockRequests(listener: KnockRequestsListener)async throws 
             liftFunc: FfiConverterTypeTaskHandle_lift,
             errorHandler: FfiConverterTypeClientError_lift
         )
+}
+    
+    /**
+     * Subscribe to the updates of this room's members.
+     *
+     * The listener is called whenever something happened that may change the
+     * members returned by [`Room::members_no_sync`]:
+     *
+     * - an `m.room.member` state event is received in a sync response,
+     * - an `m.room.power_levels` state event is received in a sync response,
+     * as it changes the members' power levels and roles,
+     * - the global profile of one of the members changes,
+     * - the whole list of members is reloaded from the homeserver.
+     *
+     * The listener carries no payload: the members should be reloaded with
+     * [`Room::members_no_sync`] when it is called. A reload may find that
+     * nothing changed.
+     *
+     * This is a simple substitution for the lack of a reactive room members
+     * API.
+     *
+     * Use the returned [`TaskHandle`] to cancel the subscription.
+     */
+open func subscribeToMembersUpdates(listener: RoomMembersUpdatesListener) -> TaskHandle  {
+    return try!  FfiConverterTypeTaskHandle_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_room_subscribe_to_members_updates(
+            self.uniffiCloneHandle(),
+        FfiConverterCallbackInterfaceRoomMembersUpdatesListener_lower(listener),uniffiCallStatus
+    )
+})
 }
     
 open func subscribeToRoomInfoUpdates(listener: RoomInfoListener) -> TaskHandle  {
@@ -14675,6 +15733,48 @@ open func sendStickyDelayedEvent(eventType: String, content: String, delayMs: UI
 }
     
     /**
+     * Get the image packs that can be used in this room.
+     *
+     * The packs the user enabled globally come first, then the packs defined
+     * in this room, then the packs of the joined spaces it belongs to.
+     */
+open func availableImagePacks(spaceService: SpaceService)async throws  -> [ImagePack]  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_room_available_image_packs(
+                        self.uniffiCloneHandle(),FfiConverterTypeSpaceService_lower(spaceService)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeImagePack.lift,
+            errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
+    /**
+     * Get all the image packs defined in this room, including the ones
+     * without images, to manage them. They are sorted by state key.
+     */
+open func roomImagePacks()async throws  -> [ImagePack]  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_room_room_image_packs(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeImagePack.lift,
+            errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
+    /**
      * Subscribe to the message-like events of the given type in this room.
      *
      * The listener is called with every event of that type that a sync brings
@@ -14816,7 +15916,9 @@ open func allowStateTypesAtDefaultLevel(eventTypes: [String])async throws  -> Bo
      * line for some language (`latest_event_message_types`), so a move with
      * no line never takes the room's last line or place, and a redacted one
      * gives them back to the event before it. A move lifts the room as a
-     * message does; it never counts as unread.
+     * message does; it never counts as unread. One in the clear in an
+     * encrypted room does neither, and has no line
+     * (`spiral_app_state::clear_action_counts`).
      */
 open func spiralLatestMoveLine(language: String)async  -> SpiralMoveLine?  {
     return
@@ -14958,6 +16060,13 @@ open func spiralEventObserver()async throws  -> SpiralEventObserver  {
      * event JSON, so a caller can read custom content the typed FFI
      * `TimelineEvent` cannot represent.
      *
+     * An Interactive Post action a server could have written itself is left
+     * out: one that came in the clear, unless the room is known not to be
+     * encrypted (`spiral_app_state::clear_action_counts`). When one came and
+     * the room's encryption isn't known yet, it is asked of the server
+     * first; without an answer within 10 s the whole read fails, for a list
+     * with a move missing would read as complete.
+     *
      * Named apart from upstream's typed `load_or_fetch_event_with_relations`
      * (26.10), which cannot carry custom content.
      */
@@ -14998,6 +16107,110 @@ open func withdrawVerification(userIds: [String])async throws   {
             freeFunc: ffi_matrix_sdk_ffi_rust_future_free_void,
             liftFunc: { $0 },
             errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
+    /**
+     * The room list's row when the room's latest event is a call
+     * notification (`latest_event()` with `RtcNotification` content): what
+     * it amounts to, as `spiral_call_of_content` says for the chat's tile,
+     * from the room's events on this device and its running call. `None`
+     * for any other latest event.
+     *
+     * The SDK remembers the answer as what the row shows and, once per
+     * client, starts what keeps it current: a decline, a join, a leave or a
+     * late decryption after the notification changes no latest event, so
+     * the SDK emits the room again in the room list when the answer moves
+     * away from what this last returned. A membership that expires without
+     * a leave changes no event: the row follows at the room's next update.
+     * `None` too when the notification's facts aren't all on this device
+     * (it lies behind a gap in the room's events): no answer rather than a
+     * guess.
+     */
+open func spiralLatestCall()async  -> SpiralCall?  {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_room_spiral_latest_call(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionTypeSpiralCall.lift,
+            errorHandler: nil
+            
+        )
+}
+    
+    /**
+     * Where an incoming ring stands, to keep ringing or stop: whether the
+     * call it rang for is over. Read from the room's call memberships as
+     * this device stores them now; no request.
+     *
+     * - `caller_user_id`: who rang, the notification's sender.
+     * - `ring_ts`: the notification's `origin_server_ts`, in milliseconds.
+     * - `ring_event_id`: the notification's event ID, when known. The SDK
+     * reads the membership the notification refers to from it, so that
+     * another device of the caller leaving doesn't stop the ring.
+     *
+     * `Live` while the room has a call, `Ended` once the caller left the
+     * call (an emptied membership) or the room at or after the ring with no
+     * call left, `NotSyncedYet` otherwise: keep ringing until the ring's own
+     * lifetime ends. An agent of our server that didn't ring is nobody in a
+     * call: one with only such agents left is no call. A caller's
+     * membership published again after the ring (a camera toggle, a
+     * renewal) is never `Ended`. Ask again on the room's updates.
+     */
+open func spiralRingState(callerUserId: String, ringTs: UInt64, ringEventId: String?)async  -> SpiralRingState  {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_room_spiral_ring_state(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(callerUserId),FfiConverterUInt64.lower(ringTs),FfiConverterOptionString.lower(ringEventId)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeSpiralRingState_lift,
+            errorHandler: nil
+            
+        )
+}
+    
+    /**
+     * Declines a call and stops its ringing, as `decline_call` does, but
+     * sends the decline at once instead of queueing it.
+     *
+     * Use it in place of `decline_call`. The decline is the same event,
+     * encrypted in an encrypted room. It returns once the server has it, or
+     * within 20 s with an error; the call's tile shows it when its echo comes
+     * down the sync.
+     *
+     * Nothing of a failed decline is left in the room's send queue, so the
+     * chat's other messages go out as before. An encryption refusal
+     * (`InsecureDevices`, `IdentityViolations`, `CrossVerificationRequired`)
+     * may be resolved as for a post's write, then declined again;
+     * `Transient` is worth trying again while the call rings; `Failed` is not.
+     *
+     * - `rtc_notification_event_id` - the event id of the m.rtc.notification
+     * event.
+     */
+open func spiralDeclineCall(rtcNotificationEventId: String)async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_room_spiral_decline_call(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(rtcNotificationEventId)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSpiralDirectSendError_lift
         )
 }
     
@@ -15087,6 +16300,29 @@ open func spiralToolsRedactedMembership(eventId: String, userId: String, originS
 }
     
     /**
+     * Whether `spiral_post_edit_content` would refuse to replace the post
+     * `event_id` with `post`, before the new artifact is uploaded: a post
+     * deleted or too large is told at once, with the same refusal. It reads
+     * the event the same way, and knows as little of the upload as
+     * `spiral_post_content_check`.
+     */
+open func spiralPostEditCheck(post: InteractivePostContent, eventId: String)async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_room_spiral_post_edit_check(
+                        self.uniffiCloneHandle(),FfiConverterTypeInteractivePostContent_lower(post),FfiConverterString.lower(eventId)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSpiralPostEditRefusal_lift
+        )
+}
+    
+    /**
      * The `m.room.message` content, as JSON text, of an edit replacing the
      * post `event_id` in this room with `post` and its upload `file_json`:
      * what Element's `timeline.edit` builds and checks (the SDK's
@@ -15107,14 +16343,18 @@ open func spiralToolsRedactedMembership(eventId: String, userId: String, originS
      * event ID (`InvalidEventId`); a post and file `spiral_post_content_json`
      * would refuse other than for its size (`NotAPost`); the post's content
      * past `spiral_post_content_max_bytes()` (`TooLarge`). Then the event is
-     * read (the event cache, else the server): the server has no such
-     * event (`NotFound`); it could not be read or decrypted now
-     * (`ReadFailed`: try again, never an answer about the post); it was
-     * deleted (`Redacted`, whatever its type); it is a message but no post
-     * (`NotAPost`); someone else sent it (`NotAuthor`); it is no message
-     * (`NotEditable`). Last, the edit past
-     * `spiral_post_content_max_bytes()` (`TooLarge`): an edit carries the
-     * post's content twice, so it reaches the bound first.
+     * read from the server, since after a gap in the sync this device may not
+     * know of a deletion; what the event cache holds stands when it refuses
+     * the edit already, or when the server doesn't answer within 10 s. The
+     * server has no such event (`NotFound`); it could not be read or decrypted
+     * now (`ReadFailed`: try again, never an answer about the post); it
+     * was deleted (`Redacted`, whatever its type); it is a message but no
+     * post (`NotAPost`); someone else sent it (`NotAuthor`); it is no
+     * message (`NotEditable`), or a post sent in the clear in a room that
+     * is encrypted now, in whose place a new one is sent (`NotEditable`
+     * too). Last, the edit past `spiral_post_content_max_bytes()`
+     * (`TooLarge`): an edit carries the post's content twice, so it
+     * reaches the bound first.
      */
 open func spiralPostEditContent(post: InteractivePostContent, fileJson: String, eventId: String)async throws  -> String  {
     return
@@ -15156,6 +16396,24 @@ open func spiralPostEditContent(post: InteractivePostContent, fileJson: String, 
      * but can't be read (not decrypted, oversize, unreadable JSON), a read
      * without the draft, too many pages or too long
      * ([`SpiralThreadReadError`]).
+     *
+     * In an encrypted room a marker in the clear is passed over: a server can
+     * write one with the person's name on it. It fails when the room's
+     * encryption can't be read.
+     *
+     * `None` too when the post the marker names can't be updated, so the
+     * draft goes out as a new one: it was deleted, the server has no such
+     * event, its ID isn't one, it is no post of the person's, or it was sent
+     * in the clear in a room that is encrypted now (it isn't opened as it was
+     * sent, and an update would leave what came in the clear at its root). It
+     * is the rule of `spiral_post_edit_content`, so an app may read again
+     * after each of its refusals but `ReadFailed` and `TooLarge` (a
+     * `NotAPost` that refused the new content leaves the marker). That takes
+     * the post itself, in one request of up to 10 s: the event cache may have
+     * missed its deletion, so its copy is the answer only when it is refused
+     * already, or when the server has none. A post that couldn't be read or
+     * decrypted now, or whose room isn't joined, keeps its marker: a failed
+     * read is no answer. An older marker is never looked for.
      *
      * A known limit: the server picks the thread's events, so in an
      * encrypted room it could replay one of the person's own genuine
@@ -18333,7 +19591,7 @@ open func acceptVerificationRequest()async throws   {
             completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_void,
             freeFunc: ffi_matrix_sdk_ffi_rust_future_free_void,
             liftFunc: { $0 },
-            errorHandler: FfiConverterTypeClientError_lift
+            errorHandler: FfiConverterTypeSpiralVerificationError_lift
         )
 }
     
@@ -18375,7 +19633,7 @@ open func approveVerification()async throws   {
             completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_void,
             freeFunc: ffi_matrix_sdk_ffi_rust_future_free_void,
             liftFunc: { $0 },
-            errorHandler: FfiConverterTypeClientError_lift
+            errorHandler: FfiConverterTypeSpiralVerificationError_lift
         )
 }
     
@@ -18463,7 +19721,7 @@ open func requestUserVerification(userId: String)async throws   {
             completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_void,
             freeFunc: ffi_matrix_sdk_ffi_rust_future_free_void,
             liftFunc: { $0 },
-            errorHandler: FfiConverterTypeClientError_lift
+            errorHandler: FfiConverterTypeSpiralVerificationError_lift
         )
 }
     
@@ -18504,7 +19762,7 @@ open func startSasVerification()async throws   {
             completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_void,
             freeFunc: ffi_matrix_sdk_ffi_rust_future_free_void,
             liftFunc: { $0 },
-            errorHandler: FfiConverterTypeClientError_lift
+            errorHandler: FfiConverterTypeSpiralVerificationError_lift
         )
 }
     
@@ -19722,6 +20980,676 @@ public func FfiConverterTypeSpan_lower(_ value: Span) -> UInt64 {
 
 
 /**
+ * The Agent Center of one call. Calls come from one serial dispatcher per
+ * call; nothing calls back. Every action the app calls hears exactly one
+ * `Ended`. An `Ended` in a call's own returned step is that call's: a tap
+ * dropped as a duplicate, or one refused at once, ends there while an
+ * earlier call of the same action still waits, so an adapter must not match
+ * `Ended`s first-in, first-out per action. `stop` cancels the reads and the
+ * switch and translation writes; a removal, kick, resume, invite or add
+ * already sent goes on, its answer dropped but for one thing: an add's is
+ * still handed to `answer`, whose step names the session it uses in
+ * `used_sessions`. After `stop` an action hears only
+ * `Ended { is_done: false }`, and nothing else changes.
+ */
+public protocol SpiralAgentCenterProtocol: AnyObject, Sendable {
+    
+    /**
+     * A ticket's answer, an add's after `stop` too. A second one, or an
+     * unknown ticket, changes nothing.
+     */
+    func answer(ticket: UInt64, answer: SpiralAgentCenterAnswer, nowMs: UInt64)  -> SpiralAgentCenterStep
+    
+    /**
+     * Adds an own agent to the call. `job`: the job button the add came
+     * from, which «Try again» repeats; none for an add from elsewhere.
+     *
+     * Asked for again while the add is out, it adds nothing, but a pocket pair
+     * in it is written once the session is there, the last one asked for: the
+     * sheet shows that one meanwhile. The later ask ends at once with
+     * `is_done: false`, unless the add was for something else and it is the
+     * one that starts the interpreter: then it ends with its write.
+     */
+    func attach(agentId: String, params: SpiralAttachParams, job: SpiralAssistantJob?, nowMs: UInt64)  -> SpiralAgentCenterStep
+    
+    /**
+     * Clears the error.
+     */
+    func clearError()  -> SpiralAgentCenterStep
+    
+    /**
+     * Turns the translation off; a refusal shows on `error_row`.
+     */
+    func disableTranslation(sessionId: String, errorRow: SpiralAgentCenterRow, nowMs: UInt64)  -> SpiralAgentCenterStep
+    
+    /**
+     * The app's timer, at `next_look_at_ms` or later, and on coming back to
+     * the foreground.
+     */
+    func look(nowMs: UInt64)  -> SpiralAgentCenterStep
+    
+    /**
+     * My language is `language` now. Tell it with every change of it: an
+     * assistant being added to translate into the one before gets this one as
+     * soon as its session is there. It starts nothing by itself, and a
+     * translation that runs is the app's to move, with `set_translation`.
+     */
+    func myLanguageChanged(language: String) 
+    
+    /**
+     * The owner writes live for an agent now: R7's `overrides`.
+     */
+    func overrides(agentMxid: String, nowMs: UInt64)  -> SpiralAgentOverrides
+    
+    /**
+     * The newest pocket pair the sheet shows for `session_id`. Send none
+     * when the sheet leaves the assistant page; `stop` forgets it. Only a
+     * pair of the session whose pair was written is sent after that write.
+     * To tell it too as soon as an added agent's session shows: a pair that
+     * isn't the one the add asked for, as when the person picked their own
+     * language meanwhile, is written with the next step.
+     */
+    func pocketPairChanged(sessionId: String, pair: [String]?) 
+    
+    /**
+     * Asks each candidate's join check; `Ended { JoinChecks }`.
+     */
+    func refreshJoinChecks(nowMs: UInt64)  -> SpiralAgentCenterStep
+    
+    /**
+     * Reads everything again; `Ended { Reload }` when it is done.
+     */
+    func reload(nowMs: UInt64)  -> SpiralAgentCenterStep
+    
+    /**
+     * Removes a session, or cancels its join.
+     */
+    func remove(sessionId: String, nowMs: UInt64)  -> SpiralAgentCenterStep
+    
+    /**
+     * Removes someone else's assistant from the chat.
+     */
+    func removeFromChat(agentMxid: String, nowMs: UInt64)  -> SpiralAgentCenterStep
+    
+    /**
+     * Takes an agent's pause off through the app's own edit.
+     */
+    func resume(agentId: String, nowMs: UInt64)  -> SpiralAgentCenterStep
+    
+    /**
+     * Turns a switch on or off; the latest tap wins.
+     */
+    func setSwitch(sessionId: String, control: SpiralVoiceSwitch, enabled: Bool, nowMs: UInt64)  -> SpiralAgentCenterStep
+    
+    /**
+     * Turns the translation on, or moves it. A pocket pair is exactly two
+     * languages, mine first; another length does nothing.
+     */
+    func setTranslation(sessionId: String, params: SpiralVoiceTranslationParams, nowMs: UInt64)  -> SpiralAgentCenterStep
+    
+    /**
+     * The call's roster, with every change of it: settles the owner writes the
+     * agents' documents state, and holds a pair still owed while a person is
+     * in the call.
+     */
+    func settle(roster: SpiralCallRoster, nowMs: UInt64)  -> SpiralAgentCenterStep
+    
+    func snapshot()  -> SpiralAgentCenterSnapshot
+    
+    /**
+     * Where my own assistant stands; `own_agents`: my own agents, in the call
+     * or not.
+     */
+    func stage(roster: SpiralCallRoster, ownAgents: [String], pickedAgentId: String?)  -> SpiralOwnAssistantStage
+    
+    /**
+     * The call ended: cancels the reads and the control writes out; nothing
+     * changes after.
+     */
+    func stop()  -> SpiralAgentCenterStep
+    
+    /**
+     * The private call: the talk off, then the interpreter of `pair` on.
+     */
+    func switchToInterpreter(sessionId: String, pair: [String], nowMs: UInt64)  -> SpiralAgentCenterStep
+    
+    /**
+     * The private call: the interpreter off, then the talk on once the
+     * runtime left it.
+     */
+    func switchToTalk(sessionId: String, nowMs: UInt64)  -> SpiralAgentCenterStep
+    
+    /**
+     * The state of the newest switch write out, if one is.
+     */
+    func switchWriteOut(sessionId: String, control: SpiralVoiceSwitch)  -> Bool?
+    
+    /**
+     * Why my own assistant can't translate now. `own_shown`: what is shown of
+     * my own agent in the call, the one `stage` names; none when none is.
+     */
+    func translationBlock(roster: SpiralCallRoster, ownAgents: [String], ownShown: SpiralAgentShown?, pickedAgentId: String?)  -> SpiralTranslationBlock?
+    
+    /**
+     * «Try again» on a job's refusal.
+     */
+    func tryAgain(job: SpiralAssistantJob, facts: SpiralTryAgainFacts, nowMs: UInt64)  -> SpiralAgentCenterStep
+    
+    /**
+     * «Undo» of the chat's «Call translation»: turns off the translation that
+     * the room tool turned on in `agent_mxid`, an assistant of mine whose
+     * document says so. Its session needn't be known yet: the wish is kept,
+     * the sessions are read until it is, and only the tool's translation goes
+     * off. It goes with the call, with the assistant, and when I ask that
+     * assistant for a translation or remove it. A refusal shows on
+     * `Translation`.
+     */
+    func undoChatTranslation(agentMxid: String, nowMs: UInt64)  -> SpiralAgentCenterStep
+    
+}
+/**
+ * The Agent Center of one call. Calls come from one serial dispatcher per
+ * call; nothing calls back. Every action the app calls hears exactly one
+ * `Ended`. An `Ended` in a call's own returned step is that call's: a tap
+ * dropped as a duplicate, or one refused at once, ends there while an
+ * earlier call of the same action still waits, so an adapter must not match
+ * `Ended`s first-in, first-out per action. `stop` cancels the reads and the
+ * switch and translation writes; a removal, kick, resume, invite or add
+ * already sent goes on, its answer dropped but for one thing: an add's is
+ * still handed to `answer`, whose step names the session it uses in
+ * `used_sessions`. After `stop` an action hears only
+ * `Ended { is_done: false }`, and nothing else changes.
+ */
+open class SpiralAgentCenter: SpiralAgentCenterProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_matrix_sdk_ffi_fn_clone_spiralagentcenter(self.handle, $0) }
+    }
+public convenience init(config: SpiralAgentCenterConfig) {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_constructor_spiralagentcenter_new(
+        FfiConverterTypeSpiralAgentCenterConfig_lower(config),uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_matrix_sdk_ffi_fn_free_spiralagentcenter(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * A ticket's answer, an add's after `stop` too. A second one, or an
+     * unknown ticket, changes nothing.
+     */
+open func answer(ticket: UInt64, answer: SpiralAgentCenterAnswer, nowMs: UInt64) -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_answer(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(ticket),
+        FfiConverterTypeSpiralAgentCenterAnswer_lower(answer),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Adds an own agent to the call. `job`: the job button the add came
+     * from, which «Try again» repeats; none for an add from elsewhere.
+     *
+     * Asked for again while the add is out, it adds nothing, but a pocket pair
+     * in it is written once the session is there, the last one asked for: the
+     * sheet shows that one meanwhile. The later ask ends at once with
+     * `is_done: false`, unless the add was for something else and it is the
+     * one that starts the interpreter: then it ends with its write.
+     */
+open func attach(agentId: String, params: SpiralAttachParams, job: SpiralAssistantJob?, nowMs: UInt64) -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_attach(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(agentId),
+        FfiConverterTypeSpiralAttachParams_lower(params),
+        FfiConverterOptionTypeSpiralAssistantJob.lower(job),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Clears the error.
+     */
+open func clearError() -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_clear_error(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Turns the translation off; a refusal shows on `error_row`.
+     */
+open func disableTranslation(sessionId: String, errorRow: SpiralAgentCenterRow, nowMs: UInt64) -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_disable_translation(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterTypeSpiralAgentCenterRow_lower(errorRow),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The app's timer, at `next_look_at_ms` or later, and on coming back to
+     * the foreground.
+     */
+open func look(nowMs: UInt64) -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_look(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * My language is `language` now. Tell it with every change of it: an
+     * assistant being added to translate into the one before gets this one as
+     * soon as its session is there. It starts nothing by itself, and a
+     * translation that runs is the app's to move, with `set_translation`.
+     */
+open func myLanguageChanged(language: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_my_language_changed(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(language),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The owner writes live for an agent now: R7's `overrides`.
+     */
+open func overrides(agentMxid: String, nowMs: UInt64) -> SpiralAgentOverrides  {
+    return try!  FfiConverterTypeSpiralAgentOverrides_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_overrides(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(agentMxid),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The newest pocket pair the sheet shows for `session_id`. Send none
+     * when the sheet leaves the assistant page; `stop` forgets it. Only a
+     * pair of the session whose pair was written is sent after that write.
+     * To tell it too as soon as an added agent's session shows: a pair that
+     * isn't the one the add asked for, as when the person picked their own
+     * language meanwhile, is written with the next step.
+     */
+open func pocketPairChanged(sessionId: String, pair: [String]?)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_pocket_pair_changed(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterOptionSequenceString.lower(pair),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Asks each candidate's join check; `Ended { JoinChecks }`.
+     */
+open func refreshJoinChecks(nowMs: UInt64) -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_refresh_join_checks(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Reads everything again; `Ended { Reload }` when it is done.
+     */
+open func reload(nowMs: UInt64) -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_reload(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Removes a session, or cancels its join.
+     */
+open func remove(sessionId: String, nowMs: UInt64) -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_remove(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Removes someone else's assistant from the chat.
+     */
+open func removeFromChat(agentMxid: String, nowMs: UInt64) -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_remove_from_chat(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(agentMxid),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Takes an agent's pause off through the app's own edit.
+     */
+open func resume(agentId: String, nowMs: UInt64) -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_resume(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(agentId),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Turns a switch on or off; the latest tap wins.
+     */
+open func setSwitch(sessionId: String, control: SpiralVoiceSwitch, enabled: Bool, nowMs: UInt64) -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_set_switch(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterTypeSpiralVoiceSwitch_lower(control),
+        FfiConverterBool.lower(enabled),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Turns the translation on, or moves it. A pocket pair is exactly two
+     * languages, mine first; another length does nothing.
+     */
+open func setTranslation(sessionId: String, params: SpiralVoiceTranslationParams, nowMs: UInt64) -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_set_translation(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterTypeSpiralVoiceTranslationParams_lower(params),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The call's roster, with every change of it: settles the owner writes the
+     * agents' documents state, and holds a pair still owed while a person is
+     * in the call.
+     */
+open func settle(roster: SpiralCallRoster, nowMs: UInt64) -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_settle(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralCallRoster_lower(roster),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+open func snapshot() -> SpiralAgentCenterSnapshot  {
+    return try!  FfiConverterTypeSpiralAgentCenterSnapshot_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_snapshot(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Where my own assistant stands; `own_agents`: my own agents, in the call
+     * or not.
+     */
+open func stage(roster: SpiralCallRoster, ownAgents: [String], pickedAgentId: String?) -> SpiralOwnAssistantStage  {
+    return try!  FfiConverterTypeSpiralOwnAssistantStage_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_stage(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralCallRoster_lower(roster),
+        FfiConverterSequenceString.lower(ownAgents),
+        FfiConverterOptionString.lower(pickedAgentId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The call ended: cancels the reads and the control writes out; nothing
+     * changes after.
+     */
+open func stop() -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_stop(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The private call: the talk off, then the interpreter of `pair` on.
+     */
+open func switchToInterpreter(sessionId: String, pair: [String], nowMs: UInt64) -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_switch_to_interpreter(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterSequenceString.lower(pair),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The private call: the interpreter off, then the talk on once the
+     * runtime left it.
+     */
+open func switchToTalk(sessionId: String, nowMs: UInt64) -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_switch_to_talk(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The state of the newest switch write out, if one is.
+     */
+open func switchWriteOut(sessionId: String, control: SpiralVoiceSwitch) -> Bool?  {
+    return try!  FfiConverterOptionBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_switch_write_out(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterTypeSpiralVoiceSwitch_lower(control),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Why my own assistant can't translate now. `own_shown`: what is shown of
+     * my own agent in the call, the one `stage` names; none when none is.
+     */
+open func translationBlock(roster: SpiralCallRoster, ownAgents: [String], ownShown: SpiralAgentShown?, pickedAgentId: String?) -> SpiralTranslationBlock?  {
+    return try!  FfiConverterOptionTypeSpiralTranslationBlock.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_translation_block(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralCallRoster_lower(roster),
+        FfiConverterSequenceString.lower(ownAgents),
+        FfiConverterOptionTypeSpiralAgentShown.lower(ownShown),
+        FfiConverterOptionString.lower(pickedAgentId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * «Try again» on a job's refusal.
+     */
+open func tryAgain(job: SpiralAssistantJob, facts: SpiralTryAgainFacts, nowMs: UInt64) -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_try_again(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralAssistantJob_lower(job),
+        FfiConverterTypeSpiralTryAgainFacts_lower(facts),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * «Undo» of the chat's «Call translation»: turns off the translation that
+     * the room tool turned on in `agent_mxid`, an assistant of mine whose
+     * document says so. Its session needn't be known yet: the wish is kept,
+     * the sessions are read until it is, and only the tool's translation goes
+     * off. It goes with the call, with the assistant, and when I ask that
+     * assistant for a translation or remove it. A refusal shows on
+     * `Translation`.
+     */
+open func undoChatTranslation(agentMxid: String, nowMs: UInt64) -> SpiralAgentCenterStep  {
+    return try!  FfiConverterTypeSpiralAgentCenterStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralagentcenter_undo_chat_translation(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(agentMxid),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenter: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SpiralAgentCenter
+
+    public static func lift(_ handle: UInt64) throws -> SpiralAgentCenter {
+        return SpiralAgentCenter(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SpiralAgentCenter) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenter {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SpiralAgentCenter, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenter_lift(_ handle: UInt64) throws -> SpiralAgentCenter {
+    return try FfiConverterTypeSpiralAgentCenter.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenter_lower(_ value: SpiralAgentCenter) -> UInt64 {
+    return FfiConverterTypeSpiralAgentCenter.lower(value)
+}
+
+
+
+
+
+
+/**
  * The Agents tab's merge core. Each call is one atomic step.
  */
 public protocol SpiralAgentsCoreProtocol: AnyObject, Sendable {
@@ -20825,17 +22753,492 @@ public func FfiConverterTypeSpiralAppPostState_lower(_ value: SpiralAppPostState
 
 
 /**
+ * The history of the account's calls: `Client::spiral_call_history`.
+ *
+ * To hold for as long as the account is signed in, and to let go of at the
+ * sign-out. It is kept while the app holds this, a list or the badge's handle;
+ * with the last of them it ends, though the client may still be around:
+ * nobody's calls stay in memory, and nothing more is asked of the server.
+ * Asked for again, it is read from the store.
+ */
+public protocol SpiralCallHistoryProtocol: AnyObject, Sendable {
+    
+    /**
+     * Deletes calls on every device of the account; the chat's tiles stay.
+     * Pass the IDs of all the calls of the row, or rows, as they were drawn: a
+     * call that has joined the row since isn't deleted unseen.
+     *
+     * They are gone from the list at once, and written to the server once it
+     * can be reached; several deletions in a row are one write. Fails only if
+     * this device can't store it, and then nothing is deleted. A call that
+     * rings or runs is passed over.
+     */
+    func delete(callIds: [String]) async throws 
+    
+    /**
+     * The IDs of those of these calls that were deleted, on any device: for
+     * what the app itself keeps of a call, like a row in the system's call
+     * log. A list can't tell that: a call that isn't on it may be further
+     * down. To ask after each update of a list.
+     */
+    func deletedAmong(calls: [SpiralCallQuery]) async  -> [String]
+    
+    /**
+     * A list of the calls, kept current until the subscription is dropped.
+     * Another filter is another subscription.
+     */
+    func subscribe(filter: SpiralCallFilter, listener: SpiralCallHistoryListener)  -> SpiralCallHistorySubscription
+    
+    /**
+     * The badge, with or without a list; until the handle is dropped or
+     * cancelled.
+     */
+    func subscribeToUnseenMissed(listener: SpiralMissedCallsListener)  -> TaskHandle
+    
+}
+/**
+ * The history of the account's calls: `Client::spiral_call_history`.
+ *
+ * To hold for as long as the account is signed in, and to let go of at the
+ * sign-out. It is kept while the app holds this, a list or the badge's handle;
+ * with the last of them it ends, though the client may still be around:
+ * nobody's calls stay in memory, and nothing more is asked of the server.
+ * Asked for again, it is read from the store.
+ */
+open class SpiralCallHistory: SpiralCallHistoryProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_matrix_sdk_ffi_fn_clone_spiralcallhistory(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_matrix_sdk_ffi_fn_free_spiralcallhistory(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * Deletes calls on every device of the account; the chat's tiles stay.
+     * Pass the IDs of all the calls of the row, or rows, as they were drawn: a
+     * call that has joined the row since isn't deleted unseen.
+     *
+     * They are gone from the list at once, and written to the server once it
+     * can be reached; several deletions in a row are one write. Fails only if
+     * this device can't store it, and then nothing is deleted. A call that
+     * rings or runs is passed over.
+     */
+open func delete(callIds: [String])async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_spiralcallhistory_delete(
+                        self.uniffiCloneHandle(),FfiConverterSequenceString.lower(callIds)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
+    /**
+     * The IDs of those of these calls that were deleted, on any device: for
+     * what the app itself keeps of a call, like a row in the system's call
+     * log. A list can't tell that: a call that isn't on it may be further
+     * down. To ask after each update of a list.
+     */
+open func deletedAmong(calls: [SpiralCallQuery])async  -> [String]  {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_spiralcallhistory_deleted_among(
+                        self.uniffiCloneHandle(),FfiConverterSequenceTypeSpiralCallQuery.lower(calls)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceString.lift,
+            errorHandler: nil
+            
+        )
+}
+    
+    /**
+     * A list of the calls, kept current until the subscription is dropped.
+     * Another filter is another subscription.
+     */
+open func subscribe(filter: SpiralCallFilter, listener: SpiralCallHistoryListener) -> SpiralCallHistorySubscription  {
+    return try!  FfiConverterTypeSpiralCallHistorySubscription_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcallhistory_subscribe(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralCallFilter_lower(filter),
+        FfiConverterCallbackInterfaceSpiralCallHistoryListener_lower(listener),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The badge, with or without a list; until the handle is dropped or
+     * cancelled.
+     */
+open func subscribeToUnseenMissed(listener: SpiralMissedCallsListener) -> TaskHandle  {
+    return try!  FfiConverterTypeTaskHandle_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcallhistory_subscribe_to_unseen_missed(
+            self.uniffiCloneHandle(),
+        FfiConverterCallbackInterfaceSpiralMissedCallsListener_lower(listener),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallHistory: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SpiralCallHistory
+
+    public static func lift(_ handle: UInt64) throws -> SpiralCallHistory {
+        return SpiralCallHistory(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SpiralCallHistory) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallHistory {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SpiralCallHistory, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallHistory_lift(_ handle: UInt64) throws -> SpiralCallHistory {
+    return try FfiConverterTypeSpiralCallHistory.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallHistory_lower(_ value: SpiralCallHistory) -> UInt64 {
+    return FfiConverterTypeSpiralCallHistory.lower(value)
+}
+
+
+
+
+
+
+/**
+ * A list of calls that an app shows; dropping it ends it.
+ */
+public protocol SpiralCallHistorySubscriptionProtocol: AnyObject, Sendable {
+    
+    /**
+     * Older rows, 50 more, for a list that `has_more`. They come as an update,
+     * if there are any. While the list is searched, 50 more of those that are
+     * found.
+     *
+     * To call once each time the person scrolls to the end, and never because
+     * an update came: each call has up to a hundred more calls asked of the
+     * server, so a list at its end that asked with every update would read the
+     * whole history. A list too short to be scrolled goes on by itself.
+     */
+    func loadMore() 
+    
+    /**
+     * Whether the person sees the list: true when the tab opens with the app
+     * in the foreground, false when either ends. While it is, missed calls are
+     * new no more, on every device; the app does nothing else for that. A list
+     * left on screen by mistake, with the app in the background, has every
+     * call missed meanwhile seen on every device: nothing here can tell. And
+     * only while it is on screen is the server asked for the calls it lacks.
+     *
+     * To show another filter, subscribe anew and set the new list on screen
+     * before the old one is dropped: while either is, the badge stays dark.
+     * Dropping a list takes it off screen.
+     */
+    func setOnScreen(isOnScreen: Bool) 
+    
+    /**
+     * Searches the list, at every letter typed: its rows are then those whose
+     * name has `query` in it, or, in a direct chat, the other member's ID
+     * before the colon. They are compared as `spiral_name_answers` says. Empty
+     * or blank ends the search, and the list is back as it was, with the rows
+     * it had loaded.
+     *
+     * **Not to call on the app's main thread:** the list is made anew on the
+     * caller's, to tell whether enough is found already.
+     *
+     * The rows change in place, with the same IDs and the same calls in each;
+     * the list isn't emptied first. The next update says by its `query` what
+     * it answers: the text as it was given, or `""` for a blank one. So an app
+     * passes the trimmed text and compares with that, never with what its
+     * field holds: with a space alone in it, it would wait for ever.
+     *
+     * While the list is on screen, older calls are asked of the server with no
+     * scrolling, until 50 rows are found or none is missing. So «no
+     * results» is true only with `Complete`, whatever `unread_calls` says: a
+     * call whose keys haven't come has no name to search by. With `Filling`
+     * older ones are being read, with `WaitingForNetwork` that needs the
+     * network. And missed calls are seen, whatever is searched for,
+     * those that the search leaves out too.
+     */
+    func setQuery(query: String) 
+    
+}
+/**
+ * A list of calls that an app shows; dropping it ends it.
+ */
+open class SpiralCallHistorySubscription: SpiralCallHistorySubscriptionProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_matrix_sdk_ffi_fn_clone_spiralcallhistorysubscription(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_matrix_sdk_ffi_fn_free_spiralcallhistorysubscription(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * Older rows, 50 more, for a list that `has_more`. They come as an update,
+     * if there are any. While the list is searched, 50 more of those that are
+     * found.
+     *
+     * To call once each time the person scrolls to the end, and never because
+     * an update came: each call has up to a hundred more calls asked of the
+     * server, so a list at its end that asked with every update would read the
+     * whole history. A list too short to be scrolled goes on by itself.
+     */
+open func loadMore()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcallhistorysubscription_load_more(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Whether the person sees the list: true when the tab opens with the app
+     * in the foreground, false when either ends. While it is, missed calls are
+     * new no more, on every device; the app does nothing else for that. A list
+     * left on screen by mistake, with the app in the background, has every
+     * call missed meanwhile seen on every device: nothing here can tell. And
+     * only while it is on screen is the server asked for the calls it lacks.
+     *
+     * To show another filter, subscribe anew and set the new list on screen
+     * before the old one is dropped: while either is, the badge stays dark.
+     * Dropping a list takes it off screen.
+     */
+open func setOnScreen(isOnScreen: Bool)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcallhistorysubscription_set_on_screen(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(isOnScreen),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Searches the list, at every letter typed: its rows are then those whose
+     * name has `query` in it, or, in a direct chat, the other member's ID
+     * before the colon. They are compared as `spiral_name_answers` says. Empty
+     * or blank ends the search, and the list is back as it was, with the rows
+     * it had loaded.
+     *
+     * **Not to call on the app's main thread:** the list is made anew on the
+     * caller's, to tell whether enough is found already.
+     *
+     * The rows change in place, with the same IDs and the same calls in each;
+     * the list isn't emptied first. The next update says by its `query` what
+     * it answers: the text as it was given, or `""` for a blank one. So an app
+     * passes the trimmed text and compares with that, never with what its
+     * field holds: with a space alone in it, it would wait for ever.
+     *
+     * While the list is on screen, older calls are asked of the server with no
+     * scrolling, until 50 rows are found or none is missing. So «no
+     * results» is true only with `Complete`, whatever `unread_calls` says: a
+     * call whose keys haven't come has no name to search by. With `Filling`
+     * older ones are being read, with `WaitingForNetwork` that needs the
+     * network. And missed calls are seen, whatever is searched for,
+     * those that the search leaves out too.
+     */
+open func setQuery(query: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcallhistorysubscription_set_query(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(query),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallHistorySubscription: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SpiralCallHistorySubscription
+
+    public static func lift(_ handle: UInt64) throws -> SpiralCallHistorySubscription {
+        return SpiralCallHistorySubscription(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SpiralCallHistorySubscription) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallHistorySubscription {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SpiralCallHistorySubscription, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallHistorySubscription_lift(_ handle: UInt64) throws -> SpiralCallHistorySubscription {
+    return try FfiConverterTypeSpiralCallHistorySubscription.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallHistorySubscription_lower(_ value: SpiralCallHistorySubscription) -> UInt64 {
+    return FfiConverterTypeSpiralCallHistorySubscription.lower(value)
+}
+
+
+
+
+
+
+/**
  * One store of the chat's call translation, step by step, as iOS does it: a
  * new tool answered `Duplicate` is an edit of the one armed meanwhile, an
- * edit answered `ReplacedGone` arms a new one. Translation off reads the
+ * edit answered `ReplacedGone` arms a new one, unless only the language was to
+ * change. Translation off reads the
  * room again once its tools are off: one armed or edited meanwhile on
  * another device is turned off too, and if a last read still shows one the
  * store fails, so the device never says off while a tool runs. A failed
  * read, a failed turn-off, or an own one that can't be turned off (no id,
  * or params this build can't read) fails it too.
  *
+ * Listening needs no assistant: where the server certainly won't have it
+ * translate and none of theirs does, the store keeps the language all the same
+ * and says why. The call's own stores as well.
+ *
  * How to use it: `start()`, then perform each step and give its answer to
- * the method the step names, until `Store`, `AiNotAllowed` or `Failed`. One
+ * the method the step names, until `Store`, `Refused` or `Failed`. One
  * store at a time per chat; an answer out of turn fails the store.
  */
 public protocol SpiralCallTranslationWriteProtocol: AnyObject, Sendable {
@@ -20877,15 +23280,20 @@ public protocol SpiralCallTranslationWriteProtocol: AnyObject, Sendable {
 /**
  * One store of the chat's call translation, step by step, as iOS does it: a
  * new tool answered `Duplicate` is an edit of the one armed meanwhile, an
- * edit answered `ReplacedGone` arms a new one. Translation off reads the
+ * edit answered `ReplacedGone` arms a new one, unless only the language was to
+ * change. Translation off reads the
  * room again once its tools are off: one armed or edited meanwhile on
  * another device is turned off too, and if a last read still shows one the
  * store fails, so the device never says off while a tool runs. A failed
  * read, a failed turn-off, or an own one that can't be turned off (no id,
  * or params this build can't read) fails it too.
  *
+ * Listening needs no assistant: where the server certainly won't have it
+ * translate and none of theirs does, the store keeps the language all the same
+ * and says why. The call's own stores as well.
+ *
  * How to use it: `start()`, then perform each step and give its answer to
- * the method the step names, until `Store`, `AiNotAllowed` or `Failed`. One
+ * the method the step names, until `Store`, `Refused` or `Failed`. One
  * store at a time per chat; an answer out of turn fails the store.
  */
 open class SpiralCallTranslationWrite: SpiralCallTranslationWriteProtocol, @unchecked Sendable {
@@ -20933,12 +23341,13 @@ open class SpiralCallTranslationWrite: SpiralCallTranslationWriteProtocol, @unch
      * agents, or none, is the first own agent in the room. Its language is
      * trimmed; a blank one with translation on fails.
      */
-public convenience init(wanted: SpiralCallTranslationTool) {
+public convenience init(wanted: SpiralCallTranslationTool, gesture: SpiralCallTranslationGesture) {
     let handle =
         try! rustCall() {
         uniffiCallStatus in
     uniffi_matrix_sdk_ffi_fn_constructor_spiralcalltranslationwrite_new(
-        FfiConverterTypeSpiralCallTranslationTool_lower(wanted),uniffiCallStatus
+        FfiConverterTypeSpiralCallTranslationTool_lower(wanted),
+        FfiConverterTypeSpiralCallTranslationGesture_lower(gesture),uniffiCallStatus
     )
 }
     self.init(unsafeFromHandle: handle)
@@ -21352,6 +23761,16 @@ public protocol SpiralEventObserverProtocol: AnyObject, Sendable {
      * later one, until the returned handle is dropped.
      *
      * Matching is exact, not a prefix: pass every type you want.
+     *
+     * An Interactive Post action that came in the clear is never delivered
+     * in an encrypted room: a server could have written it
+     * (`spiral_app_state::clear_action_counts`). While this device doesn't
+     * know whether the room is encrypted, one is held back and the server is
+     * asked, again at each later update and, between updates, ever more
+     * rarely; everything else is delivered, an update at most 10 s late for
+     * the question. Once the room is known not
+     * to be encrypted, the cached events are delivered again, with those held
+     * back.
      */
     func subscribe(eventTypes: [String], listener: SpiralEventListener) async throws  -> TaskHandle
     
@@ -21417,6 +23836,16 @@ open class SpiralEventObserver: SpiralEventObserverProtocol, @unchecked Sendable
      * later one, until the returned handle is dropped.
      *
      * Matching is exact, not a prefix: pass every type you want.
+     *
+     * An Interactive Post action that came in the clear is never delivered
+     * in an encrypted room: a server could have written it
+     * (`spiral_app_state::clear_action_counts`). While this device doesn't
+     * know whether the room is encrypted, one is held back and the server is
+     * asked, again at each later update and, between updates, ever more
+     * rarely; everything else is delivered, an update at most 10 s late for
+     * the question. Once the room is known not
+     * to be encrypted, the cached events are delivered again, with those held
+     * back.
      */
 open func subscribe(eventTypes: [String], listener: SpiralEventListener)async throws  -> TaskHandle  {
     return
@@ -22336,6 +24765,541 @@ public func FfiConverterTypeSpiralFeedCore_lower(_ value: SpiralFeedCore) -> UIn
 
 
 /**
+ * The removals one account owes.
+ */
+public protocol SpiralOwedEndsProtocol: AnyObject, Sendable {
+    
+    /**
+     * That add is over, once for each `adding`: its `status` and `body` as
+     * they came, 0 and an empty one where none did, as when it broke or
+     * was cancelled. The removal owed for the session it names is
+     * forgotten, here already; what is still owed goes when it is due,
+     * some of it perhaps now.
+     */
+    func added(status: UInt16, body: String, clock: SpiralOwedEndsClock)  -> SpiralOwedEndsStep
+    
+    /**
+     * An add is sent now, of whichever assistant: until `added` no removal
+     * goes again, for two minutes at most.
+     */
+    func adding(clock: SpiralOwedEndsClock)  -> SpiralOwedEndsStep
+    
+    /**
+     * A try's answer: `status` 0 when none came, the `Retry-After` header as
+     * it stands. Nothing happens for a session that isn't owed.
+     */
+    func answered(endTry: SpiralOwedEndsTry, status: UInt16, retryAfter: String?, clock: SpiralOwedEndsClock)  -> SpiralOwedEndsStep
+    
+    /**
+     * The timer at `next_look_at_ms` or later, the account's start, the
+     * foreground.
+     */
+    func look(clock: SpiralOwedEndsClock)  -> SpiralOwedEndsStep
+    
+    /**
+     * The app is about to send the Agent Center's `End` for this session.
+     */
+    func sending(sessionId: String, clock: SpiralOwedEndsClock)  -> SpiralOwedEndsSending
+    
+    /**
+     * Forgets everything; every later step is empty.
+     */
+    func signOut()  -> SpiralOwedEndsStep
+    
+    /**
+     * The person uses this session again: its removal is no longer owed.
+     */
+    func usedAgain(sessionId: String, clock: SpiralOwedEndsClock)  -> SpiralOwedEndsStep
+    
+    /**
+     * A network came back, the token was refreshed, or an add is about to go.
+     */
+    func wake(clock: SpiralOwedEndsClock)  -> SpiralOwedEndsStep
+    
+}
+/**
+ * The removals one account owes.
+ */
+open class SpiralOwedEnds: SpiralOwedEndsProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_matrix_sdk_ffi_fn_clone_spiralowedends(self.handle, $0) }
+    }
+    /**
+     * From the account's stored text, none if there is none. Text that can't
+     * be read is nothing owed. Call `look` at once.
+     */
+public convenience init(stored: String?, clock: SpiralOwedEndsClock) {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_constructor_spiralowedends_new(
+        FfiConverterOptionString.lower(stored),
+        FfiConverterTypeSpiralOwedEndsClock_lower(clock),uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_matrix_sdk_ffi_fn_free_spiralowedends(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * That add is over, once for each `adding`: its `status` and `body` as
+     * they came, 0 and an empty one where none did, as when it broke or
+     * was cancelled. The removal owed for the session it names is
+     * forgotten, here already; what is still owed goes when it is due,
+     * some of it perhaps now.
+     */
+open func added(status: UInt16, body: String, clock: SpiralOwedEndsClock) -> SpiralOwedEndsStep  {
+    return try!  FfiConverterTypeSpiralOwedEndsStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralowedends_added(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt16.lower(status),
+        FfiConverterString.lower(body),
+        FfiConverterTypeSpiralOwedEndsClock_lower(clock),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * An add is sent now, of whichever assistant: until `added` no removal
+     * goes again, for two minutes at most.
+     */
+open func adding(clock: SpiralOwedEndsClock) -> SpiralOwedEndsStep  {
+    return try!  FfiConverterTypeSpiralOwedEndsStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralowedends_adding(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralOwedEndsClock_lower(clock),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * A try's answer: `status` 0 when none came, the `Retry-After` header as
+     * it stands. Nothing happens for a session that isn't owed.
+     */
+open func answered(endTry: SpiralOwedEndsTry, status: UInt16, retryAfter: String?, clock: SpiralOwedEndsClock) -> SpiralOwedEndsStep  {
+    return try!  FfiConverterTypeSpiralOwedEndsStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralowedends_answered(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralOwedEndsTry_lower(endTry),
+        FfiConverterUInt16.lower(status),
+        FfiConverterOptionString.lower(retryAfter),
+        FfiConverterTypeSpiralOwedEndsClock_lower(clock),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The timer at `next_look_at_ms` or later, the account's start, the
+     * foreground.
+     */
+open func look(clock: SpiralOwedEndsClock) -> SpiralOwedEndsStep  {
+    return try!  FfiConverterTypeSpiralOwedEndsStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralowedends_look(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralOwedEndsClock_lower(clock),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The app is about to send the Agent Center's `End` for this session.
+     */
+open func sending(sessionId: String, clock: SpiralOwedEndsClock) -> SpiralOwedEndsSending  {
+    return try!  FfiConverterTypeSpiralOwedEndsSending_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralowedends_sending(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterTypeSpiralOwedEndsClock_lower(clock),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Forgets everything; every later step is empty.
+     */
+open func signOut() -> SpiralOwedEndsStep  {
+    return try!  FfiConverterTypeSpiralOwedEndsStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralowedends_sign_out(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The person uses this session again: its removal is no longer owed.
+     */
+open func usedAgain(sessionId: String, clock: SpiralOwedEndsClock) -> SpiralOwedEndsStep  {
+    return try!  FfiConverterTypeSpiralOwedEndsStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralowedends_used_again(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterTypeSpiralOwedEndsClock_lower(clock),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * A network came back, the token was refreshed, or an add is about to go.
+     */
+open func wake(clock: SpiralOwedEndsClock) -> SpiralOwedEndsStep  {
+    return try!  FfiConverterTypeSpiralOwedEndsStep_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralowedends_wake(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralOwedEndsClock_lower(clock),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralOwedEnds: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SpiralOwedEnds
+
+    public static func lift(_ handle: UInt64) throws -> SpiralOwedEnds {
+        return SpiralOwedEnds(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SpiralOwedEnds) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralOwedEnds {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SpiralOwedEnds, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwedEnds_lift(_ handle: UInt64) throws -> SpiralOwedEnds {
+    return try FfiConverterTypeSpiralOwedEnds.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwedEnds_lower(_ value: SpiralOwedEnds) -> UInt64 {
+    return FfiConverterTypeSpiralOwedEnds.lower(value)
+}
+
+
+
+
+
+
+/**
+ * One round of matching the phone book.
+ *
+ * Make one whenever the person opens or refreshes the list, never in the
+ * background, and one at a time for an account: two spend the day's quota
+ * twice. The app holds none back: whether anything is asked is decided here. A
+ * round left half way changes nothing in the store.
+ *
+ * A call the round isn't waiting for returns none and changes nothing: do
+ * nothing then.
+ */
+public protocol SpiralPhoneLookupRoundProtocol: AnyObject, Sendable {
+    
+    /**
+     * The answer to the `Lookup` of this `batch`. One given twice, or for
+     * another batch, changes nothing.
+     */
+    func answer(batch: UInt32, answer: SpiralPhoneLookupAnswer)  -> SpiralPhoneLookupStep?
+    
+    /**
+     * The answer to `ReadBook`: every number of every contact, and what the
+     * store holds, every match and the `cursor` of the last `Write`. Neither
+     * when the store can't be read: the round fills it again.
+     *
+     * It hashes thousands of numbers: call it off the main thread.
+     */
+    func book(entries: [SpiralPhoneBookEntry], stored: [SpiralStoredContactMatch], cursor: String?)  -> SpiralPhoneLookupStep?
+    
+    /**
+     * The other answer to `ReadBook`: the phone book could not be read, which
+     * isn't an empty one.
+     */
+    func bookUnreadable()  -> SpiralPhoneLookupStep?
+    
+    /**
+     * The first step.
+     */
+    func start()  -> SpiralPhoneLookupStep?
+    
+    /**
+     * The answer to `ReadStatus`. The app's client makes this request and
+     * `Lookup`'s once; only a token refused is refreshed first.
+     */
+    func status(answer: SpiralPhoneLookupAnswer)  -> SpiralPhoneLookupStep?
+    
+}
+/**
+ * One round of matching the phone book.
+ *
+ * Make one whenever the person opens or refreshes the list, never in the
+ * background, and one at a time for an account: two spend the day's quota
+ * twice. The app holds none back: whether anything is asked is decided here. A
+ * round left half way changes nothing in the store.
+ *
+ * A call the round isn't waiting for returns none and changes nothing: do
+ * nothing then.
+ */
+open class SpiralPhoneLookupRound: SpiralPhoneLookupRoundProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_matrix_sdk_ffi_fn_clone_spiralphonelookupround(self.handle, $0) }
+    }
+    /**
+     * A round that has done nothing yet.
+     */
+public convenience init(start: SpiralPhoneLookupStart) {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_constructor_spiralphonelookupround_new(
+        FfiConverterTypeSpiralPhoneLookupStart_lower(start),uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_matrix_sdk_ffi_fn_free_spiralphonelookupround(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * The answer to the `Lookup` of this `batch`. One given twice, or for
+     * another batch, changes nothing.
+     */
+open func answer(batch: UInt32, answer: SpiralPhoneLookupAnswer) -> SpiralPhoneLookupStep?  {
+    return try!  FfiConverterOptionTypeSpiralPhoneLookupStep.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralphonelookupround_answer(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(batch),
+        FfiConverterTypeSpiralPhoneLookupAnswer_lower(answer),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The answer to `ReadBook`: every number of every contact, and what the
+     * store holds, every match and the `cursor` of the last `Write`. Neither
+     * when the store can't be read: the round fills it again.
+     *
+     * It hashes thousands of numbers: call it off the main thread.
+     */
+open func book(entries: [SpiralPhoneBookEntry], stored: [SpiralStoredContactMatch], cursor: String?) -> SpiralPhoneLookupStep?  {
+    return try!  FfiConverterOptionTypeSpiralPhoneLookupStep.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralphonelookupround_book(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceTypeSpiralPhoneBookEntry.lower(entries),
+        FfiConverterSequenceTypeSpiralStoredContactMatch.lower(stored),
+        FfiConverterOptionString.lower(cursor),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The other answer to `ReadBook`: the phone book could not be read, which
+     * isn't an empty one.
+     */
+open func bookUnreadable() -> SpiralPhoneLookupStep?  {
+    return try!  FfiConverterOptionTypeSpiralPhoneLookupStep.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralphonelookupround_book_unreadable(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The first step.
+     */
+open func start() -> SpiralPhoneLookupStep?  {
+    return try!  FfiConverterOptionTypeSpiralPhoneLookupStep.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralphonelookupround_start(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The answer to `ReadStatus`. The app's client makes this request and
+     * `Lookup`'s once; only a token refused is refreshed first.
+     */
+open func status(answer: SpiralPhoneLookupAnswer) -> SpiralPhoneLookupStep?  {
+    return try!  FfiConverterOptionTypeSpiralPhoneLookupStep.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralphonelookupround_status(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSpiralPhoneLookupAnswer_lower(answer),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPhoneLookupRound: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SpiralPhoneLookupRound
+
+    public static func lift(_ handle: UInt64) throws -> SpiralPhoneLookupRound {
+        return SpiralPhoneLookupRound(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SpiralPhoneLookupRound) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPhoneLookupRound {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SpiralPhoneLookupRound, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneLookupRound_lift(_ handle: UInt64) throws -> SpiralPhoneLookupRound {
+    return try FfiConverterTypeSpiralPhoneLookupRound.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneLookupRound_lower(_ value: SpiralPhoneLookupRound) -> UInt64 {
+    return FfiConverterTypeSpiralPhoneLookupRound.lower(value)
+}
+
+
+
+
+
+
+/**
  * The platform sync of one session.
  */
 public protocol SpiralPlatformSyncProtocol: AnyObject, Sendable {
@@ -22351,7 +25315,11 @@ public protocol SpiralPlatformSyncProtocol: AnyObject, Sendable {
     func feed()  -> SpiralFeedCore
     
     /**
-     * The network came back: a wait for it ends now. Safe on every callback.
+     * The network came back, or is another one: a wait for it ends now, and no
+     * stream stays on a connection made before, or is opened on one, also when
+     * this is told in the background. Told twice within three seconds it is
+     * one change. Each change costs a TLS handshake, so it is told when the
+     * network changed, not as the app starts.
      */
     func retryNow() 
     
@@ -22473,7 +25441,11 @@ open func feed() -> SpiralFeedCore  {
 }
     
     /**
-     * The network came back: a wait for it ends now. Safe on every callback.
+     * The network came back, or is another one: a wait for it ends now, and no
+     * stream stays on a connection made before, or is opened on one, also when
+     * this is told in the background. Told twice within three seconds it is
+     * one change. Each change costs a TLS handshake, so it is told when the
+     * network changed, not as the app starts.
      */
 open func retryNow()  {try! rustCall() {
         uniffiCallStatus in
@@ -23267,16 +26239,6 @@ public protocol SqliteStoreBuilderProtocol: AnyObject, Sendable {
      */
     func poolMaxSize(poolMaxSize: UInt32?)  -> SqliteStoreBuilder
     
-    /**
-     * Tell the client that the system is memory constrained, like in a
-     * push notification process for example.
-     *
-     * So far, at the time of writing (2025-04-07), it changes the defaults
-     * of [`SqliteStoreConfig`]. Please check
-     * [`SqliteStoreConfig::with_low_memory_config`].
-     */
-    func systemIsMemoryConstrained()  -> SqliteStoreBuilder
-    
 }
 /**
  * A builder for configuring a Sqlite session store.
@@ -23465,23 +26427,6 @@ open func poolMaxSize(poolMaxSize: UInt32?) -> SqliteStoreBuilder  {
     uniffi_matrix_sdk_ffi_fn_method_sqlitestorebuilder_pool_max_size(
             self.uniffiCloneHandle(),
         FfiConverterOptionUInt32.lower(poolMaxSize),uniffiCallStatus
-    )
-})
-}
-    
-    /**
-     * Tell the client that the system is memory constrained, like in a
-     * push notification process for example.
-     *
-     * So far, at the time of writing (2025-04-07), it changes the defaults
-     * of [`SqliteStoreConfig`]. Please check
-     * [`SqliteStoreConfig::with_low_memory_config`].
-     */
-open func systemIsMemoryConstrained() -> SqliteStoreBuilder  {
-    return try!  FfiConverterTypeSqliteStoreBuilder_lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_matrix_sdk_ffi_fn_method_sqlitestorebuilder_system_is_memory_constrained(
-            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -24268,7 +27213,7 @@ public func FfiConverterTypeTaskHandle_lower(_ value: TaskHandle) -> UInt64 {
  * state publisher, making it straightforward to build reactive UIs on top of
  * the thread list.
  *
- * Obtain an instance via [`Room::thread_list_service`].
+ * Obtain an instance via [`crate::Room::thread_list_service`].
  */
 public protocol ThreadListServiceProtocol: AnyObject, Sendable {
     
@@ -24326,7 +27271,7 @@ public protocol ThreadListServiceProtocol: AnyObject, Sendable {
  * state publisher, making it straightforward to build reactive UIs on top of
  * the thread list.
  *
- * Obtain an instance via [`Room::thread_list_service`].
+ * Obtain an instance via [`crate::Room::thread_list_service`].
  */
 open class ThreadListService: ThreadListServiceProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -24665,6 +27610,42 @@ public func FfiConverterTypeThreadSummary_lower(_ value: ThreadSummary) -> UInt6
 public protocol TimelineProtocol: AnyObject, Sendable {
     
     /**
+     * Ends a poll, as `end_poll` does, but sends the end at once instead of
+     * queueing it.
+     *
+     * Use it in place of `end_poll`. The end is the same event, encrypted in
+     * an encrypted room. Like the vote it has no local echo: the poll shows
+     * as ended when the echo comes down the sync. Until then the app shows
+     * the poll as ending, and keeps that until the poll ends or the timeline
+     * is loaded again, as for the vote.
+     *
+     * A failure is a `SpiralDirectSendError`, as for
+     * [`Room::spiral_decline_call`]; `Transient` is worth trying again while
+     * the poll is open. Unlike `end_poll`, which only logged a failure, the
+     * caller is told.
+     */
+    func spiralEndPoll(pollStartEventId: String, text: String) async throws 
+    
+    /**
+     * Votes in a poll, as `send_poll_response` does, but sends the vote at
+     * once instead of queueing it.
+     *
+     * Use it in place of `send_poll_response`. The vote is the same event,
+     * encrypted in an encrypted room. Unlike the queue, it gives the poll no
+     * local echo: the poll counts the vote when its echo comes down the
+     * sync, usually right after this returns. Until then the app shows the
+     * person's choice itself, and keeps it until the poll counts the vote or
+     * the timeline is loaded again: when the echo never comes (a sync with a
+     * gap), the reloaded poll has the vote from the server.
+     *
+     * A failure is a `SpiralDirectSendError`, as for
+     * [`Room::spiral_decline_call`]; `Transient` is worth trying again while
+     * the poll is open. Unlike `send_poll_response`, which only logged a
+     * failure, the caller is told.
+     */
+    func spiralSendPollResponse(pollStartEventId: String, answers: [String]) async throws 
+    
+    /**
      * Abort sending something on this item that hasn't gone out yet, see
      * [`SendTarget`].
      *
@@ -24713,6 +27694,15 @@ public protocol TimelineProtocol: AnyObject, Sendable {
     func fetchDetailsForEvent(eventId: String) async throws 
     
     func fetchMembers() async 
+    
+    /**
+     * Get the ID of the closest visible event at or before the user's
+     * `m.fully_read` marker, or the marker's own event ID if neither is
+     * loaded.
+     *
+     * See [`matrix_sdk_ui::timeline::Timeline::fully_read_event_id`].
+     */
+    func fullyReadEventId()  -> String?
     
     /**
      * Get the current timeline item for the given event ID, if any.
@@ -24853,6 +27843,20 @@ public protocol TimelineProtocol: AnyObject, Sendable {
     func sendReply(msg: RoomMessageEventContentWithoutRelation, eventId: String) async throws  -> SendHandle
     
     /**
+     * Sends an already uploaded image as a sticker, such as one of the images
+     * of an image pack.
+     *
+     * In a threaded timeline, the sticker is sent in the thread.
+     *
+     * # Arguments
+     *
+     * - `body` - A textual description of the sticker.
+     * - `url` - The `mxc://` URL of the image.
+     * - `info` - Metadata about the image, if known.
+     */
+    func sendSticker(body: String, url: String, info: ImageInfo?) async throws  -> SendHandle
+    
+    /**
      * Deprecated: use [`Self::send_attachment`] with `AttachmentKind::Video`.
      */
     func sendVideo(params: UploadParameters, thumbnailSource: UploadSource?, videoInfo: VideoInfo) throws  -> SendAttachmentJoinHandle
@@ -24869,6 +27873,14 @@ public protocol TimelineProtocol: AnyObject, Sendable {
     func sendWithExtraContent(msg: RoomMessageEventContentWithoutRelation, extraContentJson: String?) async throws  -> SendHandle
     
     func subscribeToBackPaginationStatus(listener: PaginationStatusListener) async throws  -> TaskHandle
+    
+    /**
+     * Subscribe to changes of [`Self::fully_read_event_id`]. The listener is
+     * called with the current value right away.
+     *
+     * See [`matrix_sdk_ui::timeline::Timeline::subscribe_fully_read_event_id`].
+     */
+    func subscribeToFullyReadEventId(listener: FullyReadEventIdListener)  -> TaskHandle
     
     /**
      * Toggle a reaction on an event.
@@ -24961,6 +27973,70 @@ open class Timeline: TimelineProtocol, @unchecked Sendable {
 
     
 
+    
+    /**
+     * Ends a poll, as `end_poll` does, but sends the end at once instead of
+     * queueing it.
+     *
+     * Use it in place of `end_poll`. The end is the same event, encrypted in
+     * an encrypted room. Like the vote it has no local echo: the poll shows
+     * as ended when the echo comes down the sync. Until then the app shows
+     * the poll as ending, and keeps that until the poll ends or the timeline
+     * is loaded again, as for the vote.
+     *
+     * A failure is a `SpiralDirectSendError`, as for
+     * [`Room::spiral_decline_call`]; `Transient` is worth trying again while
+     * the poll is open. Unlike `end_poll`, which only logged a failure, the
+     * caller is told.
+     */
+open func spiralEndPoll(pollStartEventId: String, text: String)async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_timeline_spiral_end_poll(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(pollStartEventId),FfiConverterString.lower(text)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSpiralDirectSendError_lift
+        )
+}
+    
+    /**
+     * Votes in a poll, as `send_poll_response` does, but sends the vote at
+     * once instead of queueing it.
+     *
+     * Use it in place of `send_poll_response`. The vote is the same event,
+     * encrypted in an encrypted room. Unlike the queue, it gives the poll no
+     * local echo: the poll counts the vote when its echo comes down the
+     * sync, usually right after this returns. Until then the app shows the
+     * person's choice itself, and keeps it until the poll counts the vote or
+     * the timeline is loaded again: when the echo never comes (a sync with a
+     * gap), the reloaded poll has the vote from the server.
+     *
+     * A failure is a `SpiralDirectSendError`, as for
+     * [`Room::spiral_decline_call`]; `Transient` is worth trying again while
+     * the poll is open. Unlike `send_poll_response`, which only logged a
+     * failure, the caller is told.
+     */
+open func spiralSendPollResponse(pollStartEventId: String, answers: [String])async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_timeline_spiral_send_poll_response(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(pollStartEventId),FfiConverterSequenceString.lower(answers)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSpiralDirectSendError_lift
+        )
+}
     
     /**
      * Abort sending something on this item that hasn't gone out yet, see
@@ -25146,6 +28222,22 @@ open func fetchMembers()async   {
             errorHandler: nil
             
         )
+}
+    
+    /**
+     * Get the ID of the closest visible event at or before the user's
+     * `m.fully_read` marker, or the marker's own event ID if neither is
+     * loaded.
+     *
+     * See [`matrix_sdk_ui::timeline::Timeline::fully_read_event_id`].
+     */
+open func fullyReadEventId() -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_timeline_fully_read_event_id(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -25528,6 +28620,34 @@ open func sendReply(msg: RoomMessageEventContentWithoutRelation, eventId: String
 }
     
     /**
+     * Sends an already uploaded image as a sticker, such as one of the images
+     * of an image pack.
+     *
+     * In a threaded timeline, the sticker is sent in the thread.
+     *
+     * # Arguments
+     *
+     * - `body` - A textual description of the sticker.
+     * - `url` - The `mxc://` URL of the image.
+     * - `info` - Metadata about the image, if known.
+     */
+open func sendSticker(body: String, url: String, info: ImageInfo?)async throws  -> SendHandle  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_matrix_sdk_ffi_fn_method_timeline_send_sticker(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(body),FfiConverterString.lower(url),FfiConverterOptionTypeImageInfo.lower(info)
+                )
+            },
+            pollFunc: ffi_matrix_sdk_ffi_rust_future_poll_u64,
+            completeFunc: ffi_matrix_sdk_ffi_rust_future_complete_u64,
+            freeFunc: ffi_matrix_sdk_ffi_rust_future_free_u64,
+            liftFunc: FfiConverterTypeSendHandle_lift,
+            errorHandler: FfiConverterTypeClientError_lift
+        )
+}
+    
+    /**
      * Deprecated: use [`Self::send_attachment`] with `AttachmentKind::Video`.
      */
 open func sendVideo(params: UploadParameters, thumbnailSource: UploadSource?, videoInfo: VideoInfo)throws  -> SendAttachmentJoinHandle  {
@@ -25591,6 +28711,22 @@ open func subscribeToBackPaginationStatus(listener: PaginationStatusListener)asy
             liftFunc: FfiConverterTypeTaskHandle_lift,
             errorHandler: FfiConverterTypeClientError_lift
         )
+}
+    
+    /**
+     * Subscribe to changes of [`Self::fully_read_event_id`]. The listener is
+     * called with the current value right away.
+     *
+     * See [`matrix_sdk_ui::timeline::Timeline::subscribe_fully_read_event_id`].
+     */
+open func subscribeToFullyReadEventId(listener: FullyReadEventIdListener) -> TaskHandle  {
+    return try!  FfiConverterTypeTaskHandle_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_timeline_subscribe_to_fully_read_event_id(
+            self.uniffiCloneHandle(),
+        FfiConverterCallbackInterfaceFullyReadEventIdListener_lower(listener),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -28717,6 +31853,72 @@ public func FfiConverterTypeHttpPusherData_lower(_ value: HttpPusherData) -> Rus
 }
 
 
+public struct HttpSettings {
+    public var disableSslVerification: Bool
+    public var proxy: String?
+    public var userAgent: String?
+    public var additionalRootCertificates: [HttpCertificate]?
+    public var disableBuiltInRootCertificates: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(disableSslVerification: Bool = false, proxy: String? = nil, userAgent: String? = nil, additionalRootCertificates: [HttpCertificate]? = nil, disableBuiltInRootCertificates: Bool = false) {
+        self.disableSslVerification = disableSslVerification
+        self.proxy = proxy
+        self.userAgent = userAgent
+        self.additionalRootCertificates = additionalRootCertificates
+        self.disableBuiltInRootCertificates = disableBuiltInRootCertificates
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HttpSettings: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHttpSettings: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HttpSettings {
+        return
+            try HttpSettings(
+                disableSslVerification: FfiConverterBool.read(from: &buf), 
+                proxy: FfiConverterOptionString.read(from: &buf), 
+                userAgent: FfiConverterOptionString.read(from: &buf), 
+                additionalRootCertificates: FfiConverterOptionSequenceTypeHttpCertificate.read(from: &buf), 
+                disableBuiltInRootCertificates: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HttpSettings, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.disableSslVerification, into: &buf)
+        FfiConverterOptionString.write(value.proxy, into: &buf)
+        FfiConverterOptionString.write(value.userAgent, into: &buf)
+        FfiConverterOptionSequenceTypeHttpCertificate.write(value.additionalRootCertificates, into: &buf)
+        FfiConverterBool.write(value.disableBuiltInRootCertificates, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHttpSettings_lift(_ buf: RustBuffer) throws -> HttpSettings {
+    return try FfiConverterTypeHttpSettings.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHttpSettings_lower(_ value: HttpSettings) -> RustBuffer {
+    return FfiConverterTypeHttpSettings.lower(value)
+}
+
+
 public struct IdentityStatusChange: Equatable, Hashable {
     /**
      * The user ID of the user whose identity status changed
@@ -28984,26 +32186,268 @@ public func FfiConverterTypeImageMessageContent_lower(_ value: ImageMessageConte
 
 
 /**
- * Brief 0066 step 6 — what a draft carries: everything the client needs
- * to preview it (source + manifest) and to publish it (the manifest TEXT
- * to pack as is, and the digest the agent computed from that packing).
+ * An image pack, holding custom emoticons and/or stickers.
  */
-public struct InteractiveDraftContent: Equatable, Hashable {
+public struct ImagePack {
+    /**
+     * The room the pack is defined in.
+     */
+    public var roomId: String
+    /**
+     * The state key of the pack's state event, identifying it within its
+     * room.
+     */
+    public var stateKey: String
+    /**
+     * The name to display for the pack: its own display name if it has one,
+     * otherwise the name of its room. `None` only if neither has a name.
+     */
+    public var displayName: String?
+    /**
+     * The `mxc://` URL of the avatar to display for the pack: its own avatar
+     * if it has one, otherwise the avatar of its room. `None` only if neither
+     * has an avatar.
+     */
+    public var avatarUrl: String?
+    /**
+     * Whether the pack's images can be used as inline emoticons.
+     */
+    public var isEmoticonPack: Bool
+    /**
+     * Whether the pack's images can be sent as stickers.
+     */
+    public var isStickerPack: Bool
+    /**
+     * Whether the user enabled the pack globally, making it usable in all
+     * the rooms.
+     */
+    public var isEnabledGlobally: Bool
+    /**
+     * An attribution for the pack, crediting its original author or source
+     * for example.
+     */
+    public var attribution: String?
+    /**
+     * The pack's images.
+     */
+    public var images: [ImagePackImage]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The room the pack is defined in.
+         */roomId: String, 
+        /**
+         * The state key of the pack's state event, identifying it within its
+         * room.
+         */stateKey: String, 
+        /**
+         * The name to display for the pack: its own display name if it has one,
+         * otherwise the name of its room. `None` only if neither has a name.
+         */displayName: String?, 
+        /**
+         * The `mxc://` URL of the avatar to display for the pack: its own avatar
+         * if it has one, otherwise the avatar of its room. `None` only if neither
+         * has an avatar.
+         */avatarUrl: String?, 
+        /**
+         * Whether the pack's images can be used as inline emoticons.
+         */isEmoticonPack: Bool, 
+        /**
+         * Whether the pack's images can be sent as stickers.
+         */isStickerPack: Bool, 
+        /**
+         * Whether the user enabled the pack globally, making it usable in all
+         * the rooms.
+         */isEnabledGlobally: Bool, 
+        /**
+         * An attribution for the pack, crediting its original author or source
+         * for example.
+         */attribution: String?, 
+        /**
+         * The pack's images.
+         */images: [ImagePackImage]) {
+        self.roomId = roomId
+        self.stateKey = stateKey
+        self.displayName = displayName
+        self.avatarUrl = avatarUrl
+        self.isEmoticonPack = isEmoticonPack
+        self.isStickerPack = isStickerPack
+        self.isEnabledGlobally = isEnabledGlobally
+        self.attribution = attribution
+        self.images = images
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ImagePack: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeImagePack: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ImagePack {
+        return
+            try ImagePack(
+                roomId: FfiConverterString.read(from: &buf), 
+                stateKey: FfiConverterString.read(from: &buf), 
+                displayName: FfiConverterOptionString.read(from: &buf), 
+                avatarUrl: FfiConverterOptionString.read(from: &buf), 
+                isEmoticonPack: FfiConverterBool.read(from: &buf), 
+                isStickerPack: FfiConverterBool.read(from: &buf), 
+                isEnabledGlobally: FfiConverterBool.read(from: &buf), 
+                attribution: FfiConverterOptionString.read(from: &buf), 
+                images: FfiConverterSequenceTypeImagePackImage.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ImagePack, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.roomId, into: &buf)
+        FfiConverterString.write(value.stateKey, into: &buf)
+        FfiConverterOptionString.write(value.displayName, into: &buf)
+        FfiConverterOptionString.write(value.avatarUrl, into: &buf)
+        FfiConverterBool.write(value.isEmoticonPack, into: &buf)
+        FfiConverterBool.write(value.isStickerPack, into: &buf)
+        FfiConverterBool.write(value.isEnabledGlobally, into: &buf)
+        FfiConverterOptionString.write(value.attribution, into: &buf)
+        FfiConverterSequenceTypeImagePackImage.write(value.images, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImagePack_lift(_ buf: RustBuffer) throws -> ImagePack {
+    return try FfiConverterTypeImagePack.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImagePack_lower(_ value: ImagePack) -> RustBuffer {
+    return FfiConverterTypeImagePack.lower(value)
+}
+
+
+/**
+ * An image of an [`ImagePack`].
+ */
+public struct ImagePackImage {
+    /**
+     * The shortcode of the image, unique within its pack.
+     */
+    public var shortcode: String
+    /**
+     * The `mxc://` URL of the image.
+     */
+    public var url: String
+    /**
+     * A textual description of the image, falling back to its shortcode as
+     * the spec recommends. To be used as the `alt` of emoticons and the
+     * `body` of stickers.
+     */
+    public var body: String
+    /**
+     * Metadata about the image, to be used as the `info` of the `m.sticker`
+     * events it's sent as.
+     */
+    public var info: ImageInfo?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The shortcode of the image, unique within its pack.
+         */shortcode: String, 
+        /**
+         * The `mxc://` URL of the image.
+         */url: String, 
+        /**
+         * A textual description of the image, falling back to its shortcode as
+         * the spec recommends. To be used as the `alt` of emoticons and the
+         * `body` of stickers.
+         */body: String, 
+        /**
+         * Metadata about the image, to be used as the `info` of the `m.sticker`
+         * events it's sent as.
+         */info: ImageInfo?) {
+        self.shortcode = shortcode
+        self.url = url
+        self.body = body
+        self.info = info
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ImagePackImage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeImagePackImage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ImagePackImage {
+        return
+            try ImagePackImage(
+                shortcode: FfiConverterString.read(from: &buf), 
+                url: FfiConverterString.read(from: &buf), 
+                body: FfiConverterString.read(from: &buf), 
+                info: FfiConverterOptionTypeImageInfo.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ImagePackImage, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.shortcode, into: &buf)
+        FfiConverterString.write(value.url, into: &buf)
+        FfiConverterString.write(value.body, into: &buf)
+        FfiConverterOptionTypeImageInfo.write(value.info, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImagePackImage_lift(_ buf: RustBuffer) throws -> ImagePackImage {
+    return try FfiConverterTypeImagePackImage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImagePackImage_lower(_ value: ImagePackImage) -> RustBuffer {
+    return FfiConverterTypeImagePackImage.lower(value)
+}
+
+
+/**
+ * A draft: the post an agent made, waiting in its thread for the person to
+ * publish it. A message of its type that is not one the posts crate reads
+ * (`draft_ref`: both forms of the code at once, neither, a file no server
+ * could hold) is `MessageType::Other`, and shows its `body`.
+ *
+ * Its printed form gives its version and where the code is, not its words,
+ * its key or an ID.
+ */
+public struct InteractiveDraftContent: Equatable, Hashable, CustomDebugStringConvertible, CustomStringConvertible {
     public var body: String
     public var title: String
     public var aspect: String
     /**
-     * The manifest exactly as the agent serialised it — carried in the
-     * event as a STRING, not an object, because `serde_json` here does
-     * not preserve key order and a re-serialised manifest would pack to
-     * a different digest than the agent's.
+     * Where the code is, and what the client previews and publishes it from.
      */
-    public var manifestJson: String
-    public var source: String
-    /**
-     * Lowercase hex SHA-256 of `pack(manifest_json, source)`.
-     */
-    public var sha256: String
+    public var source: InteractiveDraftSource
     /**
      * 1 for the first draft in a thread, 2 for the next change, …
      */
@@ -29023,14 +32467,8 @@ public struct InteractiveDraftContent: Equatable, Hashable {
     // declare one manually.
     public init(body: String, title: String, aspect: String, 
         /**
-         * The manifest exactly as the agent serialised it — carried in the
-         * event as a STRING, not an object, because `serde_json` here does
-         * not preserve key order and a re-serialised manifest would pack to
-         * a different digest than the agent's.
-         */manifestJson: String, source: String, 
-        /**
-         * Lowercase hex SHA-256 of `pack(manifest_json, source)`.
-         */sha256: String, 
+         * Where the code is, and what the client previews and publishes it from.
+         */source: InteractiveDraftSource, 
         /**
          * 1 for the first draft in a thread, 2 for the next change, …
          */version: UInt32, 
@@ -29045,9 +32483,7 @@ public struct InteractiveDraftContent: Equatable, Hashable {
         self.body = body
         self.title = title
         self.aspect = aspect
-        self.manifestJson = manifestJson
         self.source = source
-        self.sha256 = sha256
         self.version = version
         self.generatedByAgentId = generatedByAgentId
         self.targetRoomId = targetRoomId
@@ -29056,6 +32492,28 @@ public struct InteractiveDraftContent: Equatable, Hashable {
     
 
     
+// The local Rust `Debug` implementation.
+public var debugDescription: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_interactivedraftcontent_uniffi_trait_debug(
+            FfiConverterTypeInteractiveDraftContent_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+// The local Rust `Display` implementation.
+public var description: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_interactivedraftcontent_uniffi_trait_display(
+            FfiConverterTypeInteractiveDraftContent_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
 }
 
 #if compiler(>=6)
@@ -29072,9 +32530,7 @@ public struct FfiConverterTypeInteractiveDraftContent: FfiConverterRustBuffer {
                 body: FfiConverterString.read(from: &buf), 
                 title: FfiConverterString.read(from: &buf), 
                 aspect: FfiConverterString.read(from: &buf), 
-                manifestJson: FfiConverterString.read(from: &buf), 
-                source: FfiConverterString.read(from: &buf), 
-                sha256: FfiConverterString.read(from: &buf), 
+                source: FfiConverterTypeInteractiveDraftSource.read(from: &buf), 
                 version: FfiConverterUInt32.read(from: &buf), 
                 generatedByAgentId: FfiConverterOptionString.read(from: &buf), 
                 targetRoomId: FfiConverterOptionString.read(from: &buf)
@@ -29085,9 +32541,7 @@ public struct FfiConverterTypeInteractiveDraftContent: FfiConverterRustBuffer {
         FfiConverterString.write(value.body, into: &buf)
         FfiConverterString.write(value.title, into: &buf)
         FfiConverterString.write(value.aspect, into: &buf)
-        FfiConverterString.write(value.manifestJson, into: &buf)
-        FfiConverterString.write(value.source, into: &buf)
-        FfiConverterString.write(value.sha256, into: &buf)
+        FfiConverterTypeInteractiveDraftSource.write(value.source, into: &buf)
         FfiConverterUInt32.write(value.version, into: &buf)
         FfiConverterOptionString.write(value.generatedByAgentId, into: &buf)
         FfiConverterOptionString.write(value.targetRoomId, into: &buf)
@@ -30064,7 +33518,8 @@ public func FfiConverterTypeMatrixRtcEncryptionKey_lower(_ value: MatrixRtcEncry
  */
 public struct MatrixRtcJoinConfiguration: Equatable, Hashable {
     /**
-     * Lifetime of the published membership, in milliseconds.
+     * Lifetime of the published membership, in milliseconds; at most four
+     * hours, as long as any reader counts a membership.
      */
     public var membershipExpiryMs: UInt64
     /**
@@ -30082,7 +33537,8 @@ public struct MatrixRtcJoinConfiguration: Equatable, Hashable {
     /**
      * The language this participant speaks and wants to hear, published in
      * the membership verbatim (e.g. `"uk"`, `"zh-Hans"`, `"pt-BR"`; never
-     * case-folded). `None` or an empty string publishes no language.
+     * case-folded). `None`, or a string that isn't 1 to 35 ASCII letters,
+     * digits and `-`, publishes no language, and a member's reads so too.
      *
      * Membership state is not end-to-end encrypted: the homeserver and every
      * room member can read it.
@@ -30093,7 +33549,8 @@ public struct MatrixRtcJoinConfiguration: Equatable, Hashable {
     // declare one manually.
     public init(
         /**
-         * Lifetime of the published membership, in milliseconds.
+         * Lifetime of the published membership, in milliseconds; at most four
+         * hours, as long as any reader counts a membership.
          */membershipExpiryMs: UInt64, 
         /**
          * Whether media must be end-to-end encrypted.
@@ -30107,7 +33564,8 @@ public struct MatrixRtcJoinConfiguration: Equatable, Hashable {
         /**
          * The language this participant speaks and wants to hear, published in
          * the membership verbatim (e.g. `"uk"`, `"zh-Hans"`, `"pt-BR"`; never
-         * case-folded). `None` or an empty string publishes no language.
+         * case-folded). `None`, or a string that isn't 1 to 35 ASCII letters,
+         * digits and `-`, publishes no language, and a member's reads so too.
          *
          * Membership state is not end-to-end encrypted: the homeserver and every
          * room member can read it.
@@ -30185,13 +33643,14 @@ public struct MatrixRtcMembership: Equatable, Hashable {
      */
     public var identity: String
     /**
-     * The language this participant published, exactly as published.
+     * The language this participant published, when it is shaped like a
+     * language code: 1 to 35 ASCII letters, digits or `-`.
      *
-     * `None` when they published none, or a value that is not a non-empty
-     * string. Any string is passed through unvalidated: the caller decides
-     * whether it names a language it knows. Only ever the participant's own
-     * claim — a membership published under somebody else's state key is not
-     * a participant at all.
+     * `None` when they published none, or anything else (the SDK reads and
+     * publishes only code-shaped values). Whether the code is one the
+     * caller's catalogue holds stays the caller's check. Only ever the
+     * participant's own claim — a membership published under somebody
+     * else's state key is not a participant at all.
      */
     public var language: String?
 
@@ -30208,13 +33667,14 @@ public struct MatrixRtcMembership: Equatable, Hashable {
          * The identity this participant uses on the SFU.
          */identity: String, 
         /**
-         * The language this participant published, exactly as published.
+         * The language this participant published, when it is shaped like a
+         * language code: 1 to 35 ASCII letters, digits or `-`.
          *
-         * `None` when they published none, or a value that is not a non-empty
-         * string. Any string is passed through unvalidated: the caller decides
-         * whether it names a language it knows. Only ever the participant's own
-         * claim — a membership published under somebody else's state key is not
-         * a participant at all.
+         * `None` when they published none, or anything else (the SDK reads and
+         * publishes only code-shaped values). Whether the code is one the
+         * caller's catalogue holds stays the caller's check. Only ever the
+         * participant's own claim — a membership published under somebody
+         * else's state key is not a participant at all.
          */language: String? = nil) {
         self.userId = userId
         self.deviceId = deviceId
@@ -30763,6 +34223,85 @@ public func FfiConverterTypeMsgLikeContent_lower(_ value: MsgLikeContent) -> Rus
 }
 
 
+/**
+ * A batch of the rooms the current user shares with another user.
+ */
+public struct MutualRooms: Equatable, Hashable {
+    /**
+     * The total number of shared rooms, across all batches.
+     */
+    public var count: UInt64
+    /**
+     * The IDs of the shared rooms in this batch.
+     */
+    public var joined: [String]
+    /**
+     * The token to pass as `from` to get the next batch, if there is one.
+     */
+    public var nextBatch: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The total number of shared rooms, across all batches.
+         */count: UInt64, 
+        /**
+         * The IDs of the shared rooms in this batch.
+         */joined: [String], 
+        /**
+         * The token to pass as `from` to get the next batch, if there is one.
+         */nextBatch: String?) {
+        self.count = count
+        self.joined = joined
+        self.nextBatch = nextBatch
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MutualRooms: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMutualRooms: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MutualRooms {
+        return
+            try MutualRooms(
+                count: FfiConverterUInt64.read(from: &buf), 
+                joined: FfiConverterSequenceString.read(from: &buf), 
+                nextBatch: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MutualRooms, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.count, into: &buf)
+        FfiConverterSequenceString.write(value.joined, into: &buf)
+        FfiConverterOptionString.write(value.nextBatch, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMutualRooms_lift(_ buf: RustBuffer) throws -> MutualRooms {
+    return try FfiConverterTypeMutualRooms.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMutualRooms_lower(_ value: MutualRooms) -> RustBuffer {
+    return FfiConverterTypeMutualRooms.lower(value)
+}
+
+
 public struct NoticeMessageContent: Equatable, Hashable {
     public var body: String
     public var formatted: FormattedBody?
@@ -31173,10 +34712,19 @@ public struct NotificationRoomInfo: Equatable, Hashable {
     public var isDirect: Bool
     public var isSpace: Bool
     public var isDm: Bool
+    /**
+     * Whether the current user is allowed to send an `m.room.message` event
+     * in the room, according to the room's power levels.
+     */
+    public var canSendMessage: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(displayName: String, avatarUrl: String?, canonicalAlias: String?, topic: String?, joinRule: JoinRule?, joinedMembersCount: UInt64, activeServiceMembersCount: UInt64, serviceMembers: [String], isEncrypted: Bool?, isDirect: Bool, isSpace: Bool, isDm: Bool) {
+    public init(displayName: String, avatarUrl: String?, canonicalAlias: String?, topic: String?, joinRule: JoinRule?, joinedMembersCount: UInt64, activeServiceMembersCount: UInt64, serviceMembers: [String], isEncrypted: Bool?, isDirect: Bool, isSpace: Bool, isDm: Bool, 
+        /**
+         * Whether the current user is allowed to send an `m.room.message` event
+         * in the room, according to the room's power levels.
+         */canSendMessage: Bool) {
         self.displayName = displayName
         self.avatarUrl = avatarUrl
         self.canonicalAlias = canonicalAlias
@@ -31189,6 +34737,7 @@ public struct NotificationRoomInfo: Equatable, Hashable {
         self.isDirect = isDirect
         self.isSpace = isSpace
         self.isDm = isDm
+        self.canSendMessage = canSendMessage
     }
 
     
@@ -31218,7 +34767,8 @@ public struct FfiConverterTypeNotificationRoomInfo: FfiConverterRustBuffer {
                 isEncrypted: FfiConverterOptionBool.read(from: &buf), 
                 isDirect: FfiConverterBool.read(from: &buf), 
                 isSpace: FfiConverterBool.read(from: &buf), 
-                isDm: FfiConverterBool.read(from: &buf)
+                isDm: FfiConverterBool.read(from: &buf), 
+                canSendMessage: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -31235,6 +34785,7 @@ public struct FfiConverterTypeNotificationRoomInfo: FfiConverterRustBuffer {
         FfiConverterBool.write(value.isDirect, into: &buf)
         FfiConverterBool.write(value.isSpace, into: &buf)
         FfiConverterBool.write(value.isDm, into: &buf)
+        FfiConverterBool.write(value.canSendMessage, into: &buf)
     }
 }
 
@@ -32394,6 +35945,89 @@ public func FfiConverterTypePredecessorRoom_lower(_ value: PredecessorRoom) -> R
 }
 
 
+/**
+ * A user's presence, as reported by the homeserver.
+ */
+public struct PresenceInfo: Equatable, Hashable {
+    public var presence: PresenceState
+    /**
+     * The user's status message, if they set one.
+     */
+    public var statusMsg: String?
+    /**
+     * Whether the user is currently active.
+     */
+    public var currentlyActive: Bool?
+    /**
+     * How long ago, in milliseconds, the user last performed an action.
+     */
+    public var lastActiveAgoMs: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(presence: PresenceState, 
+        /**
+         * The user's status message, if they set one.
+         */statusMsg: String?, 
+        /**
+         * Whether the user is currently active.
+         */currentlyActive: Bool?, 
+        /**
+         * How long ago, in milliseconds, the user last performed an action.
+         */lastActiveAgoMs: UInt64?) {
+        self.presence = presence
+        self.statusMsg = statusMsg
+        self.currentlyActive = currentlyActive
+        self.lastActiveAgoMs = lastActiveAgoMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PresenceInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePresenceInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PresenceInfo {
+        return
+            try PresenceInfo(
+                presence: FfiConverterTypePresenceState.read(from: &buf), 
+                statusMsg: FfiConverterOptionString.read(from: &buf), 
+                currentlyActive: FfiConverterOptionBool.read(from: &buf), 
+                lastActiveAgoMs: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PresenceInfo, into buf: inout [UInt8]) {
+        FfiConverterTypePresenceState.write(value.presence, into: &buf)
+        FfiConverterOptionString.write(value.statusMsg, into: &buf)
+        FfiConverterOptionBool.write(value.currentlyActive, into: &buf)
+        FfiConverterOptionUInt64.write(value.lastActiveAgoMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePresenceInfo_lift(_ buf: RustBuffer) throws -> PresenceInfo {
+    return try FfiConverterTypePresenceInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePresenceInfo_lower(_ value: PresenceInfo) -> RustBuffer {
+    return FfiConverterTypePresenceInfo.lower(value)
+}
+
+
 public struct PusherIdentifiers: Equatable, Hashable {
     public var pushkey: String
     public var appId: String
@@ -32705,6 +36339,14 @@ public struct RequestConfig: Equatable, Hashable {
      * Base delay between retries.
      */
     public var maxRetryTime: UInt64?
+    /**
+     * Timeout for each read operation in milliseconds, which resets after a
+     * successful read. None by default: it applies to every request of the
+     * client, and its timer runs from a request's start until the
+     * response's headers, the time spent writing the request's body
+     * included, so it cuts any upload answered later than it.
+     */
+    public var readTimeout: UInt64?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -32720,11 +36362,19 @@ public struct RequestConfig: Equatable, Hashable {
          */maxConcurrentRequests: UInt64?, 
         /**
          * Base delay between retries.
-         */maxRetryTime: UInt64?) {
+         */maxRetryTime: UInt64?, 
+        /**
+         * Timeout for each read operation in milliseconds, which resets after a
+         * successful read. None by default: it applies to every request of the
+         * client, and its timer runs from a request's start until the
+         * response's headers, the time spent writing the request's body
+         * included, so it cuts any upload answered later than it.
+         */readTimeout: UInt64? = nil) {
         self.retryLimit = retryLimit
         self.timeout = timeout
         self.maxConcurrentRequests = maxConcurrentRequests
         self.maxRetryTime = maxRetryTime
+        self.readTimeout = readTimeout
     }
 
     
@@ -32746,7 +36396,8 @@ public struct FfiConverterTypeRequestConfig: FfiConverterRustBuffer {
                 retryLimit: FfiConverterOptionUInt64.read(from: &buf), 
                 timeout: FfiConverterOptionUInt64.read(from: &buf), 
                 maxConcurrentRequests: FfiConverterOptionUInt64.read(from: &buf), 
-                maxRetryTime: FfiConverterOptionUInt64.read(from: &buf)
+                maxRetryTime: FfiConverterOptionUInt64.read(from: &buf), 
+                readTimeout: FfiConverterOptionUInt64.read(from: &buf)
         )
     }
 
@@ -32755,6 +36406,7 @@ public struct FfiConverterTypeRequestConfig: FfiConverterRustBuffer {
         FfiConverterOptionUInt64.write(value.timeout, into: &buf)
         FfiConverterOptionUInt64.write(value.maxConcurrentRequests, into: &buf)
         FfiConverterOptionUInt64.write(value.maxRetryTime, into: &buf)
+        FfiConverterOptionUInt64.write(value.readTimeout, into: &buf)
     }
 }
 
@@ -32911,6 +36563,229 @@ public func FfiConverterTypeResolvedRoomAlias_lift(_ buf: RustBuffer) throws -> 
 #endif
 public func FfiConverterTypeResolvedRoomAlias_lower(_ value: ResolvedRoomAlias) -> RustBuffer {
     return FfiConverterTypeResolvedRoomAlias.lower(value)
+}
+
+
+/**
+ * The server's message retention policy configuration.
+ *
+ * See
+ * [MSC1763](https://github.com/matrix-org/matrix-spec-proposals/pull/1763)
+ * for more info.
+ */
+public struct RetentionConfiguration: Equatable, Hashable {
+    /**
+     * The server's default retention policy (`"*"`), if any.
+     */
+    public var defaultPolicy: RoomRetentionPolicy?
+    /**
+     * Map between a room ID and the per-room override the server defines for
+     * that room.
+     */
+    public var roomPolicies: [String: RoomRetentionPolicy]
+    /**
+     * Limits to apply to policies defined by `m.room.retention` state events.
+     */
+    public var limits: RetentionLimits
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The server's default retention policy (`"*"`), if any.
+         */defaultPolicy: RoomRetentionPolicy?, 
+        /**
+         * Map between a room ID and the per-room override the server defines for
+         * that room.
+         */roomPolicies: [String: RoomRetentionPolicy], 
+        /**
+         * Limits to apply to policies defined by `m.room.retention` state events.
+         */limits: RetentionLimits) {
+        self.defaultPolicy = defaultPolicy
+        self.roomPolicies = roomPolicies
+        self.limits = limits
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RetentionConfiguration: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRetentionConfiguration: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RetentionConfiguration {
+        return
+            try RetentionConfiguration(
+                defaultPolicy: FfiConverterOptionTypeRoomRetentionPolicy.read(from: &buf), 
+                roomPolicies: FfiConverterDictionaryStringTypeRoomRetentionPolicy.read(from: &buf), 
+                limits: FfiConverterTypeRetentionLimits.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RetentionConfiguration, into buf: inout [UInt8]) {
+        FfiConverterOptionTypeRoomRetentionPolicy.write(value.defaultPolicy, into: &buf)
+        FfiConverterDictionaryStringTypeRoomRetentionPolicy.write(value.roomPolicies, into: &buf)
+        FfiConverterTypeRetentionLimits.write(value.limits, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRetentionConfiguration_lift(_ buf: RustBuffer) throws -> RetentionConfiguration {
+    return try FfiConverterTypeRetentionConfiguration.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRetentionConfiguration_lower(_ value: RetentionConfiguration) -> RustBuffer {
+    return FfiConverterTypeRetentionConfiguration.lower(value)
+}
+
+
+/**
+ * Global limits for the per-room retention policy lifetimes.
+ */
+public struct RetentionLifetimeLimits: Equatable, Hashable {
+    /**
+     * The minimum accepted value for this limit.
+     */
+    public var min: TimeInterval?
+    /**
+     * The maximum accepted value for this limit.
+     */
+    public var max: TimeInterval?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The minimum accepted value for this limit.
+         */min: TimeInterval?, 
+        /**
+         * The maximum accepted value for this limit.
+         */max: TimeInterval?) {
+        self.min = min
+        self.max = max
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RetentionLifetimeLimits: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRetentionLifetimeLimits: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RetentionLifetimeLimits {
+        return
+            try RetentionLifetimeLimits(
+                min: FfiConverterOptionDuration.read(from: &buf), 
+                max: FfiConverterOptionDuration.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RetentionLifetimeLimits, into buf: inout [UInt8]) {
+        FfiConverterOptionDuration.write(value.min, into: &buf)
+        FfiConverterOptionDuration.write(value.max, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRetentionLifetimeLimits_lift(_ buf: RustBuffer) throws -> RetentionLifetimeLimits {
+    return try FfiConverterTypeRetentionLifetimeLimits.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRetentionLifetimeLimits_lower(_ value: RetentionLifetimeLimits) -> RustBuffer {
+    return FfiConverterTypeRetentionLifetimeLimits.lower(value)
+}
+
+
+/**
+ * Limits to apply to policies defined by `m.room.retention` state events.
+ */
+public struct RetentionLimits: Equatable, Hashable {
+    /**
+     * Limits to apply to the minimum lifetime of `m.room.retention` policies.
+     */
+    public var minLifetime: RetentionLifetimeLimits?
+    /**
+     * Limits to apply to the maximum lifetime of `m.room.retention` policies.
+     */
+    public var maxLifetime: RetentionLifetimeLimits?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Limits to apply to the minimum lifetime of `m.room.retention` policies.
+         */minLifetime: RetentionLifetimeLimits?, 
+        /**
+         * Limits to apply to the maximum lifetime of `m.room.retention` policies.
+         */maxLifetime: RetentionLifetimeLimits?) {
+        self.minLifetime = minLifetime
+        self.maxLifetime = maxLifetime
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RetentionLimits: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRetentionLimits: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RetentionLimits {
+        return
+            try RetentionLimits(
+                minLifetime: FfiConverterOptionTypeRetentionLifetimeLimits.read(from: &buf), 
+                maxLifetime: FfiConverterOptionTypeRetentionLifetimeLimits.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RetentionLimits, into buf: inout [UInt8]) {
+        FfiConverterOptionTypeRetentionLifetimeLimits.write(value.minLifetime, into: &buf)
+        FfiConverterOptionTypeRetentionLifetimeLimits.write(value.maxLifetime, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRetentionLimits_lift(_ buf: RustBuffer) throws -> RetentionLimits {
+    return try FfiConverterTypeRetentionLimits.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRetentionLimits_lower(_ value: RetentionLimits) -> RustBuffer {
+    return FfiConverterTypeRetentionLimits.lower(value)
 }
 
 
@@ -33165,10 +37040,6 @@ public struct RoomInfo {
      */
     public var numUnreadMentions: UInt64
     /**
-     * Event ID of the user's `m.fully_read` marker for this room, if any.
-     */
-    public var fullyReadEventId: String?
-    /**
      * The currently pinned event ids.
      */
     public var pinnedEventIds: [String]
@@ -33238,9 +37109,6 @@ public struct RoomInfo {
          * notification settings.
          */numUnreadMentions: UInt64, 
         /**
-         * Event ID of the user's `m.fully_read` marker for this room, if any.
-         */fullyReadEventId: String?, 
-        /**
          * The currently pinned event ids.
          */pinnedEventIds: [String], 
         /**
@@ -33295,7 +37163,6 @@ public struct RoomInfo {
         self.numUnreadMessages = numUnreadMessages
         self.numUnreadNotifications = numUnreadNotifications
         self.numUnreadMentions = numUnreadMentions
-        self.fullyReadEventId = fullyReadEventId
         self.pinnedEventIds = pinnedEventIds
         self.joinRule = joinRule
         self.historyVisibility = historyVisibility
@@ -33354,7 +37221,6 @@ public struct FfiConverterTypeRoomInfo: FfiConverterRustBuffer {
                 numUnreadMessages: FfiConverterUInt64.read(from: &buf), 
                 numUnreadNotifications: FfiConverterUInt64.read(from: &buf), 
                 numUnreadMentions: FfiConverterUInt64.read(from: &buf), 
-                fullyReadEventId: FfiConverterOptionString.read(from: &buf), 
                 pinnedEventIds: FfiConverterSequenceString.read(from: &buf), 
                 joinRule: FfiConverterOptionTypeJoinRule.read(from: &buf), 
                 historyVisibility: FfiConverterTypeRoomHistoryVisibility.read(from: &buf), 
@@ -33399,7 +37265,6 @@ public struct FfiConverterTypeRoomInfo: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.numUnreadMessages, into: &buf)
         FfiConverterUInt64.write(value.numUnreadNotifications, into: &buf)
         FfiConverterUInt64.write(value.numUnreadMentions, into: &buf)
-        FfiConverterOptionString.write(value.fullyReadEventId, into: &buf)
         FfiConverterSequenceString.write(value.pinnedEventIds, into: &buf)
         FfiConverterOptionTypeJoinRule.write(value.joinRule, into: &buf)
         FfiConverterTypeRoomHistoryVisibility.write(value.historyVisibility, into: &buf)
@@ -33422,6 +37287,60 @@ public func FfiConverterTypeRoomInfo_lift(_ buf: RustBuffer) throws -> RoomInfo 
 #endif
 public func FfiConverterTypeRoomInfo_lower(_ value: RoomInfo) -> RustBuffer {
     return FfiConverterTypeRoomInfo.lower(value)
+}
+
+
+public struct RoomKeyImportSummary: Equatable, Hashable {
+    public var importedCount: UInt64
+    public var totalCount: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(importedCount: UInt64, totalCount: UInt64) {
+        self.importedCount = importedCount
+        self.totalCount = totalCount
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RoomKeyImportSummary: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRoomKeyImportSummary: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RoomKeyImportSummary {
+        return
+            try RoomKeyImportSummary(
+                importedCount: FfiConverterUInt64.read(from: &buf), 
+                totalCount: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RoomKeyImportSummary, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.importedCount, into: &buf)
+        FfiConverterUInt64.write(value.totalCount, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRoomKeyImportSummary_lift(_ buf: RustBuffer) throws -> RoomKeyImportSummary {
+    return try FfiConverterTypeRoomKeyImportSummary.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRoomKeyImportSummary_lower(_ value: RoomKeyImportSummary) -> RustBuffer {
+    return FfiConverterTypeRoomKeyImportSummary.lower(value)
 }
 
 
@@ -34185,6 +38104,76 @@ public func FfiConverterTypeRoomPreviewInfo_lower(_ value: RoomPreviewInfo) -> R
 
 
 /**
+ * A message retention policy
+ * ([MSC1763](https://github.com/matrix-org/matrix-spec-proposals/pull/1763)).
+ */
+public struct RoomRetentionPolicy: Equatable, Hashable {
+    /**
+     * The minimum amount of time messages should be kept, if any.
+     */
+    public var minLifetime: TimeInterval?
+    /**
+     * The maximum amount of time messages should be kept, if any.
+     */
+    public var maxLifetime: TimeInterval?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The minimum amount of time messages should be kept, if any.
+         */minLifetime: TimeInterval?, 
+        /**
+         * The maximum amount of time messages should be kept, if any.
+         */maxLifetime: TimeInterval?) {
+        self.minLifetime = minLifetime
+        self.maxLifetime = maxLifetime
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RoomRetentionPolicy: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRoomRetentionPolicy: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RoomRetentionPolicy {
+        return
+            try RoomRetentionPolicy(
+                minLifetime: FfiConverterOptionDuration.read(from: &buf), 
+                maxLifetime: FfiConverterOptionDuration.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RoomRetentionPolicy, into buf: inout [UInt8]) {
+        FfiConverterOptionDuration.write(value.minLifetime, into: &buf)
+        FfiConverterOptionDuration.write(value.maxLifetime, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRoomRetentionPolicy_lift(_ buf: RustBuffer) throws -> RoomRetentionPolicy {
+    return try FfiConverterTypeRoomRetentionPolicy.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRoomRetentionPolicy_lower(_ value: RoomRetentionPolicy) -> RustBuffer {
+    return FfiConverterTypeRoomRetentionPolicy.lower(value)
+}
+
+
+/**
  * A room state event, as exposed over FFI.
  */
 public struct RoomStateEvent: Equatable, Hashable {
@@ -34301,6 +38290,9 @@ public func FfiConverterTypeRoomStateEvent_lower(_ value: RoomStateEvent) -> Rus
  * What happened to the call an `m.rtc.notification` rang for (Spiral),
  * from the call membership events in the timeline, by server timestamp.
  * The same whatever order the events were loaded in.
+ *
+ * An agent of the own user's server only shows in `joined_by`, unless
+ * `agents_answer`: it answers nobody's ring.
  */
 public struct RtcCallOutcome: Equatable, Hashable {
     /**
@@ -34331,6 +38323,13 @@ public struct RtcCallOutcome: Equatable, Hashable {
      * it has.
      */
     public var endedTsMillis: UInt64?
+    /**
+     * Whether the agents of the own user's server count as somebody in this
+     * call: the own user's, in a room with no other person joined or
+     * invited. Pass it back as it came: `spiral_call_of_content` reads the
+     * running call by it.
+     */
+    public var agentsAnswer: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -34356,13 +38355,20 @@ public struct RtcCallOutcome: Equatable, Hashable {
         /**
          * The last membership departure during the call: when it ended, once
          * it has.
-         */endedTsMillis: UInt64?) {
+         */endedTsMillis: UInt64?, 
+        /**
+         * Whether the agents of the own user's server count as somebody in this
+         * call: the own user's, in a room with no other person joined or
+         * invited. Pass it back as it came: `spiral_call_of_content` reads the
+         * running call by it.
+         */agentsAnswer: Bool) {
         self.answeredBy = answeredBy
         self.answeredTsMillis = answeredTsMillis
         self.joinedBy = joinedBy
         self.firstJoinedTsMillis = firstJoinedTsMillis
         self.ownUserJoined = ownUserJoined
         self.endedTsMillis = endedTsMillis
+        self.agentsAnswer = agentsAnswer
     }
 
     
@@ -34386,7 +38392,8 @@ public struct FfiConverterTypeRtcCallOutcome: FfiConverterRustBuffer {
                 joinedBy: FfiConverterSequenceString.read(from: &buf), 
                 firstJoinedTsMillis: FfiConverterOptionUInt64.read(from: &buf), 
                 ownUserJoined: FfiConverterBool.read(from: &buf), 
-                endedTsMillis: FfiConverterOptionUInt64.read(from: &buf)
+                endedTsMillis: FfiConverterOptionUInt64.read(from: &buf), 
+                agentsAnswer: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -34397,6 +38404,7 @@ public struct FfiConverterTypeRtcCallOutcome: FfiConverterRustBuffer {
         FfiConverterOptionUInt64.write(value.firstJoinedTsMillis, into: &buf)
         FfiConverterBool.write(value.ownUserJoined, into: &buf)
         FfiConverterOptionUInt64.write(value.endedTsMillis, into: &buf)
+        FfiConverterBool.write(value.agentsAnswer, into: &buf)
     }
 }
 
@@ -35502,6 +39510,2277 @@ public func FfiConverterTypeSpiralActionRef_lower(_ value: SpiralActionRef) -> R
 
 
 /**
+ * What the rule decides from. An app never logs it.
+ */
+public struct SpiralAgeCheck: Equatable, Hashable {
+    /**
+     * With the store's answer, the same reading that the age was asked for
+     * with. An answer under `Unknown` is judged as if the law applies.
+     */
+    public var law: SpiralAgeLaw
+    public var answer: SpiralAgeAnswer
+    public var situation: SpiralAgeSituation
+    /**
+     * What the phone keeps, as the last `SpiralAgeOutcome.keep` gave it.
+     */
+    public var record: SpiralAgeRecord?
+    /**
+     * Now, in milliseconds since 1 January 1970 UTC.
+     */
+    public var nowMs: UInt64
+    /**
+     * The age-check revision of this release: a constant the app raises with
+     * each release declared a significant change. A mark of another revision
+     * is due for a new check.
+     */
+    public var revision: UInt32
+    /**
+     * Whether the person tapped «Check again» on the closed screen.
+     */
+    public var isCheckAgain: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * With the store's answer, the same reading that the age was asked for
+         * with. An answer under `Unknown` is judged as if the law applies.
+         */law: SpiralAgeLaw, answer: SpiralAgeAnswer, situation: SpiralAgeSituation, 
+        /**
+         * What the phone keeps, as the last `SpiralAgeOutcome.keep` gave it.
+         */record: SpiralAgeRecord?, 
+        /**
+         * Now, in milliseconds since 1 January 1970 UTC.
+         */nowMs: UInt64, 
+        /**
+         * The age-check revision of this release: a constant the app raises with
+         * each release declared a significant change. A mark of another revision
+         * is due for a new check.
+         */revision: UInt32, 
+        /**
+         * Whether the person tapped «Check again» on the closed screen.
+         */isCheckAgain: Bool) {
+        self.law = law
+        self.answer = answer
+        self.situation = situation
+        self.record = record
+        self.nowMs = nowMs
+        self.revision = revision
+        self.isCheckAgain = isCheckAgain
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgeCheck: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgeCheck: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgeCheck {
+        return
+            try SpiralAgeCheck(
+                law: FfiConverterTypeSpiralAgeLaw.read(from: &buf), 
+                answer: FfiConverterTypeSpiralAgeAnswer.read(from: &buf), 
+                situation: FfiConverterTypeSpiralAgeSituation.read(from: &buf), 
+                record: FfiConverterOptionTypeSpiralAgeRecord.read(from: &buf), 
+                nowMs: FfiConverterUInt64.read(from: &buf), 
+                revision: FfiConverterUInt32.read(from: &buf), 
+                isCheckAgain: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgeCheck, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralAgeLaw.write(value.law, into: &buf)
+        FfiConverterTypeSpiralAgeAnswer.write(value.answer, into: &buf)
+        FfiConverterTypeSpiralAgeSituation.write(value.situation, into: &buf)
+        FfiConverterOptionTypeSpiralAgeRecord.write(value.record, into: &buf)
+        FfiConverterUInt64.write(value.nowMs, into: &buf)
+        FfiConverterUInt32.write(value.revision, into: &buf)
+        FfiConverterBool.write(value.isCheckAgain, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgeCheck_lift(_ buf: RustBuffer) throws -> SpiralAgeCheck {
+    return try FfiConverterTypeSpiralAgeCheck.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgeCheck_lower(_ value: SpiralAgeCheck) -> RustBuffer {
+    return FfiConverterTypeSpiralAgeCheck.lower(value)
+}
+
+
+/**
+ * What the rule says.
+ */
+public struct SpiralAgeOutcome: Equatable, Hashable {
+    /**
+     * What the app draws. While `request_age` is set it holds only until the
+     * answer: a launch goes on with it, creating an account and signing in
+     * wait for the answer instead.
+     */
+    public var decision: SpiralAgeDecision
+    /**
+     * What the phone keeps from now on, in place of what it kept; `None` for
+     * nothing.
+     */
+    public var keep: SpiralAgeRecord?
+    /**
+     * Whether to ask the store for the age now, then call again with its
+     * answer.
+     */
+    public var requestAge: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * What the app draws. While `request_age` is set it holds only until the
+         * answer: a launch goes on with it, creating an account and signing in
+         * wait for the answer instead.
+         */decision: SpiralAgeDecision, 
+        /**
+         * What the phone keeps from now on, in place of what it kept; `None` for
+         * nothing.
+         */keep: SpiralAgeRecord?, 
+        /**
+         * Whether to ask the store for the age now, then call again with its
+         * answer.
+         */requestAge: Bool) {
+        self.decision = decision
+        self.keep = keep
+        self.requestAge = requestAge
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgeOutcome: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgeOutcome: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgeOutcome {
+        return
+            try SpiralAgeOutcome(
+                decision: FfiConverterTypeSpiralAgeDecision.read(from: &buf), 
+                keep: FfiConverterOptionTypeSpiralAgeRecord.read(from: &buf), 
+                requestAge: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgeOutcome, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralAgeDecision.write(value.decision, into: &buf)
+        FfiConverterOptionTypeSpiralAgeRecord.write(value.keep, into: &buf)
+        FfiConverterBool.write(value.requestAge, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgeOutcome_lift(_ buf: RustBuffer) throws -> SpiralAgeOutcome {
+    return try FfiConverterTypeSpiralAgeOutcome.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgeOutcome_lower(_ value: SpiralAgeOutcome) -> RustBuffer {
+    return FfiConverterTypeSpiralAgeOutcome.lower(value)
+}
+
+
+/**
+ * A recording's or a summary's control.
+ */
+public struct SpiralAgentCenterArtifact: Equatable, Hashable {
+    public var isEnabled: Bool
+    public var isStopped: Bool
+    public var revision: Int32
+    public var delivery: SpiralAgentCenterDelivery
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(isEnabled: Bool, isStopped: Bool, revision: Int32, delivery: SpiralAgentCenterDelivery) {
+        self.isEnabled = isEnabled
+        self.isStopped = isStopped
+        self.revision = revision
+        self.delivery = delivery
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterArtifact: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterArtifact: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterArtifact {
+        return
+            try SpiralAgentCenterArtifact(
+                isEnabled: FfiConverterBool.read(from: &buf), 
+                isStopped: FfiConverterBool.read(from: &buf), 
+                revision: FfiConverterInt32.read(from: &buf), 
+                delivery: FfiConverterTypeSpiralAgentCenterDelivery.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterArtifact, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.isEnabled, into: &buf)
+        FfiConverterBool.write(value.isStopped, into: &buf)
+        FfiConverterInt32.write(value.revision, into: &buf)
+        FfiConverterTypeSpiralAgentCenterDelivery.write(value.delivery, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterArtifact_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterArtifact {
+    return try FfiConverterTypeSpiralAgentCenterArtifact.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterArtifact_lower(_ value: SpiralAgentCenterArtifact) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterArtifact.lower(value)
+}
+
+
+/**
+ * An own assistant that could come.
+ */
+public struct SpiralAgentCenterCandidate: Equatable, Hashable {
+    public var id: String
+    public var mxid: String
+    /**
+     * Blank: the app's fallback name.
+     */
+    public var displayName: String
+    public var avatarMxc: String?
+    public var isRoomMember: Bool
+    public var isPaused: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, mxid: String, 
+        /**
+         * Blank: the app's fallback name.
+         */displayName: String, avatarMxc: String?, isRoomMember: Bool, isPaused: Bool) {
+        self.id = id
+        self.mxid = mxid
+        self.displayName = displayName
+        self.avatarMxc = avatarMxc
+        self.isRoomMember = isRoomMember
+        self.isPaused = isPaused
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterCandidate: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterCandidate: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterCandidate {
+        return
+            try SpiralAgentCenterCandidate(
+                id: FfiConverterString.read(from: &buf), 
+                mxid: FfiConverterString.read(from: &buf), 
+                displayName: FfiConverterString.read(from: &buf), 
+                avatarMxc: FfiConverterOptionString.read(from: &buf), 
+                isRoomMember: FfiConverterBool.read(from: &buf), 
+                isPaused: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterCandidate, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.mxid, into: &buf)
+        FfiConverterString.write(value.displayName, into: &buf)
+        FfiConverterOptionString.write(value.avatarMxc, into: &buf)
+        FfiConverterBool.write(value.isRoomMember, into: &buf)
+        FfiConverterBool.write(value.isPaused, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterCandidate_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterCandidate {
+    return try FfiConverterTypeSpiralAgentCenterCandidate.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterCandidate_lower(_ value: SpiralAgentCenterCandidate) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterCandidate.lower(value)
+}
+
+
+/**
+ * What a call's Agent Center is made with.
+ */
+public struct SpiralAgentCenterConfig: Equatable, Hashable {
+    public var roomId: String
+    /**
+     * The account has a platform: the dock's button from the first frame.
+     */
+    public var isConfigured: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(roomId: String, 
+        /**
+         * The account has a platform: the dock's button from the first frame.
+         */isConfigured: Bool) {
+        self.roomId = roomId
+        self.isConfigured = isConfigured
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterConfig: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterConfig: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterConfig {
+        return
+            try SpiralAgentCenterConfig(
+                roomId: FfiConverterString.read(from: &buf), 
+                isConfigured: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterConfig, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.roomId, into: &buf)
+        FfiConverterBool.write(value.isConfigured, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterConfig_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterConfig {
+    return try FfiConverterTypeSpiralAgentCenterConfig.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterConfig_lower(_ value: SpiralAgentCenterConfig) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterConfig.lower(value)
+}
+
+
+public struct SpiralAgentCenterConversation: Equatable, Hashable {
+    public var isAvailable: Bool
+    public var revision: Int32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(isAvailable: Bool, revision: Int32) {
+        self.isAvailable = isAvailable
+        self.revision = revision
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterConversation: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterConversation: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterConversation {
+        return
+            try SpiralAgentCenterConversation(
+                isAvailable: FfiConverterBool.read(from: &buf), 
+                revision: FfiConverterInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterConversation, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.isAvailable, into: &buf)
+        FfiConverterInt32.write(value.revision, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterConversation_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterConversation {
+    return try FfiConverterTypeSpiralAgentCenterConversation.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterConversation_lower(_ value: SpiralAgentCenterConversation) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterConversation.lower(value)
+}
+
+
+public struct SpiralAgentCenterJoinCheckEntry: Equatable, Hashable {
+    public var agentId: String
+    public var check: SpiralVoiceJoinCheck
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(agentId: String, check: SpiralVoiceJoinCheck) {
+        self.agentId = agentId
+        self.check = check
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterJoinCheckEntry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterJoinCheckEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterJoinCheckEntry {
+        return
+            try SpiralAgentCenterJoinCheckEntry(
+                agentId: FfiConverterString.read(from: &buf), 
+                check: FfiConverterTypeSpiralVoiceJoinCheck.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterJoinCheckEntry, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.agentId, into: &buf)
+        FfiConverterTypeSpiralVoiceJoinCheck.write(value.check, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterJoinCheckEntry_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterJoinCheckEntry {
+    return try FfiConverterTypeSpiralAgentCenterJoinCheckEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterJoinCheckEntry_lower(_ value: SpiralAgentCenterJoinCheckEntry) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterJoinCheckEntry.lower(value)
+}
+
+
+public struct SpiralAgentCenterJoinFailureEntry: Equatable, Hashable {
+    public var agentId: String
+    public var failure: SpiralAgentCenterJoinFailure
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(agentId: String, failure: SpiralAgentCenterJoinFailure) {
+        self.agentId = agentId
+        self.failure = failure
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterJoinFailureEntry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterJoinFailureEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterJoinFailureEntry {
+        return
+            try SpiralAgentCenterJoinFailureEntry(
+                agentId: FfiConverterString.read(from: &buf), 
+                failure: FfiConverterTypeSpiralAgentCenterJoinFailure.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterJoinFailureEntry, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.agentId, into: &buf)
+        FfiConverterTypeSpiralAgentCenterJoinFailure.write(value.failure, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterJoinFailureEntry_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterJoinFailureEntry {
+    return try FfiConverterTypeSpiralAgentCenterJoinFailureEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterJoinFailureEntry_lower(_ value: SpiralAgentCenterJoinFailureEntry) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterJoinFailureEntry.lower(value)
+}
+
+
+public struct SpiralAgentCenterJoinStart: Equatable, Hashable {
+    public var sessionId: String
+    /**
+     * On the app's monotonic clock.
+     */
+    public var atMs: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(sessionId: String, 
+        /**
+         * On the app's monotonic clock.
+         */atMs: UInt64) {
+        self.sessionId = sessionId
+        self.atMs = atMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterJoinStart: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterJoinStart: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterJoinStart {
+        return
+            try SpiralAgentCenterJoinStart(
+                sessionId: FfiConverterString.read(from: &buf), 
+                atMs: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterJoinStart, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.sessionId, into: &buf)
+        FfiConverterUInt64.write(value.atMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterJoinStart_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterJoinStart {
+    return try FfiConverterTypeSpiralAgentCenterJoinStart.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterJoinStart_lower(_ value: SpiralAgentCenterJoinStart) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterJoinStart.lower(value)
+}
+
+
+public struct SpiralAgentCenterLane: Equatable, Hashable {
+    public var speaker: String
+    public var input: String
+    public var language: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(speaker: String, input: String, language: String) {
+        self.speaker = speaker
+        self.input = input
+        self.language = language
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterLane: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterLane: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterLane {
+        return
+            try SpiralAgentCenterLane(
+                speaker: FfiConverterString.read(from: &buf), 
+                input: FfiConverterString.read(from: &buf), 
+                language: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterLane, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.speaker, into: &buf)
+        FfiConverterString.write(value.input, into: &buf)
+        FfiConverterString.write(value.language, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterLane_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterLane {
+    return try FfiConverterTypeSpiralAgentCenterLane.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterLane_lower(_ value: SpiralAgentCenterLane) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterLane.lower(value)
+}
+
+
+/**
+ * One of the person's own agents, as the card says.
+ */
+public struct SpiralAgentCenterOwnAgent: Equatable, Hashable {
+    public var id: String
+    public var mxid: String
+    public var displayName: String
+    public var avatarMxc: String?
+    public var lifecycleState: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, mxid: String, displayName: String, avatarMxc: String?, lifecycleState: String) {
+        self.id = id
+        self.mxid = mxid
+        self.displayName = displayName
+        self.avatarMxc = avatarMxc
+        self.lifecycleState = lifecycleState
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterOwnAgent: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterOwnAgent: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterOwnAgent {
+        return
+            try SpiralAgentCenterOwnAgent(
+                id: FfiConverterString.read(from: &buf), 
+                mxid: FfiConverterString.read(from: &buf), 
+                displayName: FfiConverterString.read(from: &buf), 
+                avatarMxc: FfiConverterOptionString.read(from: &buf), 
+                lifecycleState: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterOwnAgent, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.mxid, into: &buf)
+        FfiConverterString.write(value.displayName, into: &buf)
+        FfiConverterOptionString.write(value.avatarMxc, into: &buf)
+        FfiConverterString.write(value.lifecycleState, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterOwnAgent_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterOwnAgent {
+    return try FfiConverterTypeSpiralAgentCenterOwnAgent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterOwnAgent_lower(_ value: SpiralAgentCenterOwnAgent) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterOwnAgent.lower(value)
+}
+
+
+/**
+ * An owner write standing in for the document.
+ */
+public struct SpiralAgentCenterOwnerWrite: Equatable, Hashable {
+    public var agentMxid: String
+    public var fact: SpiralAgentCenterFact
+    /**
+     * None while its write is out.
+     */
+    public var expiresAtMs: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(agentMxid: String, fact: SpiralAgentCenterFact, 
+        /**
+         * None while its write is out.
+         */expiresAtMs: UInt64?) {
+        self.agentMxid = agentMxid
+        self.fact = fact
+        self.expiresAtMs = expiresAtMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterOwnerWrite: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterOwnerWrite: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterOwnerWrite {
+        return
+            try SpiralAgentCenterOwnerWrite(
+                agentMxid: FfiConverterString.read(from: &buf), 
+                fact: FfiConverterTypeSpiralAgentCenterFact.read(from: &buf), 
+                expiresAtMs: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterOwnerWrite, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.agentMxid, into: &buf)
+        FfiConverterTypeSpiralAgentCenterFact.write(value.fact, into: &buf)
+        FfiConverterOptionUInt64.write(value.expiresAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterOwnerWrite_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterOwnerWrite {
+    return try FfiConverterTypeSpiralAgentCenterOwnerWrite.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterOwnerWrite_lower(_ value: SpiralAgentCenterOwnerWrite) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterOwnerWrite.lower(value)
+}
+
+
+/**
+ * The room, as a read of it says.
+ */
+public struct SpiralAgentCenterRoom: Equatable, Hashable {
+    /**
+     * Joined or invited.
+     */
+    public var members: [String]
+    /**
+     * The person may kick.
+     */
+    public var canKick: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Joined or invited.
+         */members: [String], 
+        /**
+         * The person may kick.
+         */canKick: Bool) {
+        self.members = members
+        self.canKick = canKick
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterRoom: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterRoom: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterRoom {
+        return
+            try SpiralAgentCenterRoom(
+                members: FfiConverterSequenceString.read(from: &buf), 
+                canKick: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterRoom, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.members, into: &buf)
+        FfiConverterBool.write(value.canKick, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterRoom_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterRoom {
+    return try FfiConverterTypeSpiralAgentCenterRoom.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterRoom_lower(_ value: SpiralAgentCenterRoom) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterRoom.lower(value)
+}
+
+
+/**
+ * One of the person's own assistants' sessions in this call.
+ */
+public struct SpiralAgentCenterSession: Equatable, Hashable {
+    public var sessionId: String
+    public var agentMxid: String
+    public var isEnding: Bool
+    /**
+     * False: the controls couldn't be read, and nothing is claimed.
+     */
+    public var isControlsRead: Bool
+    public var recording: SpiralAgentCenterArtifact
+    public var summary: SpiralAgentCenterArtifact
+    public var translation: SpiralAgentCenterTranslation
+    public var conversation: SpiralAgentCenterConversation
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(sessionId: String, agentMxid: String, isEnding: Bool, 
+        /**
+         * False: the controls couldn't be read, and nothing is claimed.
+         */isControlsRead: Bool, recording: SpiralAgentCenterArtifact, summary: SpiralAgentCenterArtifact, translation: SpiralAgentCenterTranslation, conversation: SpiralAgentCenterConversation) {
+        self.sessionId = sessionId
+        self.agentMxid = agentMxid
+        self.isEnding = isEnding
+        self.isControlsRead = isControlsRead
+        self.recording = recording
+        self.summary = summary
+        self.translation = translation
+        self.conversation = conversation
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterSession: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterSession: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterSession {
+        return
+            try SpiralAgentCenterSession(
+                sessionId: FfiConverterString.read(from: &buf), 
+                agentMxid: FfiConverterString.read(from: &buf), 
+                isEnding: FfiConverterBool.read(from: &buf), 
+                isControlsRead: FfiConverterBool.read(from: &buf), 
+                recording: FfiConverterTypeSpiralAgentCenterArtifact.read(from: &buf), 
+                summary: FfiConverterTypeSpiralAgentCenterArtifact.read(from: &buf), 
+                translation: FfiConverterTypeSpiralAgentCenterTranslation.read(from: &buf), 
+                conversation: FfiConverterTypeSpiralAgentCenterConversation.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterSession, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.sessionId, into: &buf)
+        FfiConverterString.write(value.agentMxid, into: &buf)
+        FfiConverterBool.write(value.isEnding, into: &buf)
+        FfiConverterBool.write(value.isControlsRead, into: &buf)
+        FfiConverterTypeSpiralAgentCenterArtifact.write(value.recording, into: &buf)
+        FfiConverterTypeSpiralAgentCenterArtifact.write(value.summary, into: &buf)
+        FfiConverterTypeSpiralAgentCenterTranslation.write(value.translation, into: &buf)
+        FfiConverterTypeSpiralAgentCenterConversation.write(value.conversation, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterSession_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterSession {
+    return try FfiConverterTypeSpiralAgentCenterSession.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterSession_lower(_ value: SpiralAgentCenterSession) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterSession.lower(value)
+}
+
+
+/**
+ * What the sheet reads.
+ */
+public struct SpiralAgentCenterSnapshot: Equatable, Hashable {
+    public var isConfigured: Bool
+    public var isAvailable: Bool
+    public var isLoading: Bool
+    public var hasFinishedRead: Bool
+    public var sessions: [SpiralAgentCenterSession]
+    public var candidates: [SpiralAgentCenterCandidate]
+    public var availableLanguages: [SpiralCatalogLanguage]
+    public var lastError: SpiralAgentCenterError?
+    public var lastErrorScope: SpiralAgentCenterErrorScope
+    /**
+     * Paused ones included, sorted.
+     */
+    public var ownAgentMxids: [String]
+    /**
+     * `own_agent_mxids` was read: empty, it says that the person has no
+     * agents. Until then an empty one says nothing. It stays true, the
+     * list the last known, when a later read fails.
+     */
+    public var isOwnAgentsRead: Bool
+    public var joinChecks: [SpiralAgentCenterJoinCheckEntry]
+    public var joinChecksAsked: [String]
+    public var isCheckingJoins: Bool
+    public var joinFailures: [SpiralAgentCenterJoinFailureEntry]
+    /**
+     * R7's `join_started_at_ms`.
+     */
+    public var joinStartedAtMs: [SpiralAgentCenterJoinStart]
+    public var acceptedAttaches: [String]
+    public var canRemoveOthersFromChat: Bool
+    public var limitStop: SpiralAgentCenterLimitStop?
+    public var ownerWrites: [SpiralAgentCenterOwnerWrite]
+    /**
+     * R7's cover `refusal`.
+     */
+    public var recordingRefusal: SpiralRecordingRefusal?
+    /**
+     * The dock's `busy`, the sheet's spinners.
+     */
+    public var actionsInFlight: [SpiralAgentCenterAction]
+    /**
+     * A pocket switch holds Translation and the talk.
+     */
+    public var switchingJob: SpiralAssistantJob?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(isConfigured: Bool, isAvailable: Bool, isLoading: Bool, hasFinishedRead: Bool, sessions: [SpiralAgentCenterSession], candidates: [SpiralAgentCenterCandidate], availableLanguages: [SpiralCatalogLanguage], lastError: SpiralAgentCenterError?, lastErrorScope: SpiralAgentCenterErrorScope, 
+        /**
+         * Paused ones included, sorted.
+         */ownAgentMxids: [String], 
+        /**
+         * `own_agent_mxids` was read: empty, it says that the person has no
+         * agents. Until then an empty one says nothing. It stays true, the
+         * list the last known, when a later read fails.
+         */isOwnAgentsRead: Bool = false, joinChecks: [SpiralAgentCenterJoinCheckEntry], joinChecksAsked: [String], isCheckingJoins: Bool, joinFailures: [SpiralAgentCenterJoinFailureEntry], 
+        /**
+         * R7's `join_started_at_ms`.
+         */joinStartedAtMs: [SpiralAgentCenterJoinStart], acceptedAttaches: [String], canRemoveOthersFromChat: Bool, limitStop: SpiralAgentCenterLimitStop?, ownerWrites: [SpiralAgentCenterOwnerWrite], 
+        /**
+         * R7's cover `refusal`.
+         */recordingRefusal: SpiralRecordingRefusal?, 
+        /**
+         * The dock's `busy`, the sheet's spinners.
+         */actionsInFlight: [SpiralAgentCenterAction], 
+        /**
+         * A pocket switch holds Translation and the talk.
+         */switchingJob: SpiralAssistantJob?) {
+        self.isConfigured = isConfigured
+        self.isAvailable = isAvailable
+        self.isLoading = isLoading
+        self.hasFinishedRead = hasFinishedRead
+        self.sessions = sessions
+        self.candidates = candidates
+        self.availableLanguages = availableLanguages
+        self.lastError = lastError
+        self.lastErrorScope = lastErrorScope
+        self.ownAgentMxids = ownAgentMxids
+        self.isOwnAgentsRead = isOwnAgentsRead
+        self.joinChecks = joinChecks
+        self.joinChecksAsked = joinChecksAsked
+        self.isCheckingJoins = isCheckingJoins
+        self.joinFailures = joinFailures
+        self.joinStartedAtMs = joinStartedAtMs
+        self.acceptedAttaches = acceptedAttaches
+        self.canRemoveOthersFromChat = canRemoveOthersFromChat
+        self.limitStop = limitStop
+        self.ownerWrites = ownerWrites
+        self.recordingRefusal = recordingRefusal
+        self.actionsInFlight = actionsInFlight
+        self.switchingJob = switchingJob
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterSnapshot {
+        return
+            try SpiralAgentCenterSnapshot(
+                isConfigured: FfiConverterBool.read(from: &buf), 
+                isAvailable: FfiConverterBool.read(from: &buf), 
+                isLoading: FfiConverterBool.read(from: &buf), 
+                hasFinishedRead: FfiConverterBool.read(from: &buf), 
+                sessions: FfiConverterSequenceTypeSpiralAgentCenterSession.read(from: &buf), 
+                candidates: FfiConverterSequenceTypeSpiralAgentCenterCandidate.read(from: &buf), 
+                availableLanguages: FfiConverterSequenceTypeSpiralCatalogLanguage.read(from: &buf), 
+                lastError: FfiConverterOptionTypeSpiralAgentCenterError.read(from: &buf), 
+                lastErrorScope: FfiConverterTypeSpiralAgentCenterErrorScope.read(from: &buf), 
+                ownAgentMxids: FfiConverterSequenceString.read(from: &buf), 
+                isOwnAgentsRead: FfiConverterBool.read(from: &buf), 
+                joinChecks: FfiConverterSequenceTypeSpiralAgentCenterJoinCheckEntry.read(from: &buf), 
+                joinChecksAsked: FfiConverterSequenceString.read(from: &buf), 
+                isCheckingJoins: FfiConverterBool.read(from: &buf), 
+                joinFailures: FfiConverterSequenceTypeSpiralAgentCenterJoinFailureEntry.read(from: &buf), 
+                joinStartedAtMs: FfiConverterSequenceTypeSpiralAgentCenterJoinStart.read(from: &buf), 
+                acceptedAttaches: FfiConverterSequenceString.read(from: &buf), 
+                canRemoveOthersFromChat: FfiConverterBool.read(from: &buf), 
+                limitStop: FfiConverterOptionTypeSpiralAgentCenterLimitStop.read(from: &buf), 
+                ownerWrites: FfiConverterSequenceTypeSpiralAgentCenterOwnerWrite.read(from: &buf), 
+                recordingRefusal: FfiConverterOptionTypeSpiralRecordingRefusal.read(from: &buf), 
+                actionsInFlight: FfiConverterSequenceTypeSpiralAgentCenterAction.read(from: &buf), 
+                switchingJob: FfiConverterOptionTypeSpiralAssistantJob.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterSnapshot, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.isConfigured, into: &buf)
+        FfiConverterBool.write(value.isAvailable, into: &buf)
+        FfiConverterBool.write(value.isLoading, into: &buf)
+        FfiConverterBool.write(value.hasFinishedRead, into: &buf)
+        FfiConverterSequenceTypeSpiralAgentCenterSession.write(value.sessions, into: &buf)
+        FfiConverterSequenceTypeSpiralAgentCenterCandidate.write(value.candidates, into: &buf)
+        FfiConverterSequenceTypeSpiralCatalogLanguage.write(value.availableLanguages, into: &buf)
+        FfiConverterOptionTypeSpiralAgentCenterError.write(value.lastError, into: &buf)
+        FfiConverterTypeSpiralAgentCenterErrorScope.write(value.lastErrorScope, into: &buf)
+        FfiConverterSequenceString.write(value.ownAgentMxids, into: &buf)
+        FfiConverterBool.write(value.isOwnAgentsRead, into: &buf)
+        FfiConverterSequenceTypeSpiralAgentCenterJoinCheckEntry.write(value.joinChecks, into: &buf)
+        FfiConverterSequenceString.write(value.joinChecksAsked, into: &buf)
+        FfiConverterBool.write(value.isCheckingJoins, into: &buf)
+        FfiConverterSequenceTypeSpiralAgentCenterJoinFailureEntry.write(value.joinFailures, into: &buf)
+        FfiConverterSequenceTypeSpiralAgentCenterJoinStart.write(value.joinStartedAtMs, into: &buf)
+        FfiConverterSequenceString.write(value.acceptedAttaches, into: &buf)
+        FfiConverterBool.write(value.canRemoveOthersFromChat, into: &buf)
+        FfiConverterOptionTypeSpiralAgentCenterLimitStop.write(value.limitStop, into: &buf)
+        FfiConverterSequenceTypeSpiralAgentCenterOwnerWrite.write(value.ownerWrites, into: &buf)
+        FfiConverterOptionTypeSpiralRecordingRefusal.write(value.recordingRefusal, into: &buf)
+        FfiConverterSequenceTypeSpiralAgentCenterAction.write(value.actionsInFlight, into: &buf)
+        FfiConverterOptionTypeSpiralAssistantJob.write(value.switchingJob, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterSnapshot_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterSnapshot {
+    return try FfiConverterTypeSpiralAgentCenterSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterSnapshot_lower(_ value: SpiralAgentCenterSnapshot) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterSnapshot.lower(value)
+}
+
+
+/**
+ * The sheet's status line.
+ */
+public struct SpiralAgentCenterStatus: Equatable, Hashable {
+    /**
+     * None while my assistants are read.
+     */
+    public var line: SpiralAgentCenterStatusLine?
+    public var isCritical: Bool
+    /**
+     * When joining becomes still joining; none when nothing changes by
+     * itself.
+     */
+    public var nextLookAtMs: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * None while my assistants are read.
+         */line: SpiralAgentCenterStatusLine?, isCritical: Bool, 
+        /**
+         * When joining becomes still joining; none when nothing changes by
+         * itself.
+         */nextLookAtMs: UInt64?) {
+        self.line = line
+        self.isCritical = isCritical
+        self.nextLookAtMs = nextLookAtMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterStatus: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterStatus {
+        return
+            try SpiralAgentCenterStatus(
+                line: FfiConverterOptionTypeSpiralAgentCenterStatusLine.read(from: &buf), 
+                isCritical: FfiConverterBool.read(from: &buf), 
+                nextLookAtMs: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterStatus, into buf: inout [UInt8]) {
+        FfiConverterOptionTypeSpiralAgentCenterStatusLine.write(value.line, into: &buf)
+        FfiConverterBool.write(value.isCritical, into: &buf)
+        FfiConverterOptionUInt64.write(value.nextLookAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterStatus_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterStatus {
+    return try FfiConverterTypeSpiralAgentCenterStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterStatus_lower(_ value: SpiralAgentCenterStatus) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterStatus.lower(value)
+}
+
+
+/**
+ * What the sheet's root reads.
+ */
+public struct SpiralAgentCenterStatusFacts: Equatable, Hashable {
+    public var stage: SpiralAgentCenterStage
+    public var isRinging: Bool
+    /**
+     * The private call with my assistant.
+     */
+    public var isAssistantPage: Bool
+    public var nowMs: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(stage: SpiralAgentCenterStage, isRinging: Bool, 
+        /**
+         * The private call with my assistant.
+         */isAssistantPage: Bool, nowMs: UInt64) {
+        self.stage = stage
+        self.isRinging = isRinging
+        self.isAssistantPage = isAssistantPage
+        self.nowMs = nowMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterStatusFacts: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterStatusFacts: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterStatusFacts {
+        return
+            try SpiralAgentCenterStatusFacts(
+                stage: FfiConverterTypeSpiralAgentCenterStage.read(from: &buf), 
+                isRinging: FfiConverterBool.read(from: &buf), 
+                isAssistantPage: FfiConverterBool.read(from: &buf), 
+                nowMs: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterStatusFacts, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralAgentCenterStage.write(value.stage, into: &buf)
+        FfiConverterBool.write(value.isRinging, into: &buf)
+        FfiConverterBool.write(value.isAssistantPage, into: &buf)
+        FfiConverterUInt64.write(value.nowMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterStatusFacts_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterStatusFacts {
+    return try FfiConverterTypeSpiralAgentCenterStatusFacts.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterStatusFacts_lower(_ value: SpiralAgentCenterStatusFacts) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterStatusFacts.lower(value)
+}
+
+
+/**
+ * One step: the snapshot when it changed, the effects to start in order,
+ * and when to look again.
+ */
+public struct SpiralAgentCenterStep: Equatable, Hashable {
+    public var snapshot: SpiralAgentCenterSnapshot?
+    /**
+     * The sessions the person uses again: a tap that was taken up turned
+     * something on in them or moved it, or an add was answered with them. The
+     * app hands each to `SpiralOwedEnds::used_again` before it starts the
+     * effects: a removal still owed for one is forgotten.
+     */
+    public var usedSessions: [String]
+    public var effects: [SpiralAgentCenterEffect]
+    /**
+     * How each «Undo» that ended in this step ended: one for each `Ended` of
+     * `UndoChatTranslation` in `effects`, in their order. To say a failure by
+     * this, where it was tapped, and not by `last_error`, which may be older.
+     */
+    public var undoEnds: [SpiralAgentCenterUndo]
+    /**
+     * On the app's monotonic clock; none when nothing waits. A time already
+     * past means «call `look` now».
+     */
+    public var nextLookAtMs: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(snapshot: SpiralAgentCenterSnapshot?, 
+        /**
+         * The sessions the person uses again: a tap that was taken up turned
+         * something on in them or moved it, or an add was answered with them. The
+         * app hands each to `SpiralOwedEnds::used_again` before it starts the
+         * effects: a removal still owed for one is forgotten.
+         */usedSessions: [String], effects: [SpiralAgentCenterEffect], 
+        /**
+         * How each «Undo» that ended in this step ended: one for each `Ended` of
+         * `UndoChatTranslation` in `effects`, in their order. To say a failure by
+         * this, where it was tapped, and not by `last_error`, which may be older.
+         */undoEnds: [SpiralAgentCenterUndo] = [], 
+        /**
+         * On the app's monotonic clock; none when nothing waits. A time already
+         * past means «call `look` now».
+         */nextLookAtMs: UInt64?) {
+        self.snapshot = snapshot
+        self.usedSessions = usedSessions
+        self.effects = effects
+        self.undoEnds = undoEnds
+        self.nextLookAtMs = nextLookAtMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterStep: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterStep: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterStep {
+        return
+            try SpiralAgentCenterStep(
+                snapshot: FfiConverterOptionTypeSpiralAgentCenterSnapshot.read(from: &buf), 
+                usedSessions: FfiConverterSequenceString.read(from: &buf), 
+                effects: FfiConverterSequenceTypeSpiralAgentCenterEffect.read(from: &buf), 
+                undoEnds: FfiConverterSequenceTypeSpiralAgentCenterUndo.read(from: &buf), 
+                nextLookAtMs: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterStep, into buf: inout [UInt8]) {
+        FfiConverterOptionTypeSpiralAgentCenterSnapshot.write(value.snapshot, into: &buf)
+        FfiConverterSequenceString.write(value.usedSessions, into: &buf)
+        FfiConverterSequenceTypeSpiralAgentCenterEffect.write(value.effects, into: &buf)
+        FfiConverterSequenceTypeSpiralAgentCenterUndo.write(value.undoEnds, into: &buf)
+        FfiConverterOptionUInt64.write(value.nextLookAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterStep_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterStep {
+    return try FfiConverterTypeSpiralAgentCenterStep.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterStep_lower(_ value: SpiralAgentCenterStep) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterStep.lower(value)
+}
+
+
+/**
+ * A session's translation control.
+ */
+public struct SpiralAgentCenterTranslation: Equatable, Hashable {
+    public var revision: Int32
+    public var source: SpiralTranslationSource?
+    public var style: SpiralTranslationStyle?
+    public var forLanguage: String?
+    public var pocket: [String]?
+    public var lanes: [SpiralAgentCenterLane]
+    public var isOn: Bool
+    public var isStandby: Bool
+    /**
+     * On, and the runtime hasn't taken its newest mode yet. False while the
+     * translation is off, whatever else the assistant is being asked for.
+     */
+    public var isSyncing: Bool
+    public var stoppedReason: SpiralAgentStopReason?
+    public var pause: SpiralAgentPause?
+    /**
+     * `for_language`, else the pocket, else none.
+     */
+    public var languages: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(revision: Int32, source: SpiralTranslationSource?, style: SpiralTranslationStyle?, forLanguage: String?, pocket: [String]?, lanes: [SpiralAgentCenterLane], isOn: Bool, isStandby: Bool, 
+        /**
+         * On, and the runtime hasn't taken its newest mode yet. False while the
+         * translation is off, whatever else the assistant is being asked for.
+         */isSyncing: Bool, stoppedReason: SpiralAgentStopReason?, pause: SpiralAgentPause?, 
+        /**
+         * `for_language`, else the pocket, else none.
+         */languages: [String]) {
+        self.revision = revision
+        self.source = source
+        self.style = style
+        self.forLanguage = forLanguage
+        self.pocket = pocket
+        self.lanes = lanes
+        self.isOn = isOn
+        self.isStandby = isStandby
+        self.isSyncing = isSyncing
+        self.stoppedReason = stoppedReason
+        self.pause = pause
+        self.languages = languages
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterTranslation: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterTranslation: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterTranslation {
+        return
+            try SpiralAgentCenterTranslation(
+                revision: FfiConverterInt32.read(from: &buf), 
+                source: FfiConverterOptionTypeSpiralTranslationSource.read(from: &buf), 
+                style: FfiConverterOptionTypeSpiralTranslationStyle.read(from: &buf), 
+                forLanguage: FfiConverterOptionString.read(from: &buf), 
+                pocket: FfiConverterOptionSequenceString.read(from: &buf), 
+                lanes: FfiConverterSequenceTypeSpiralAgentCenterLane.read(from: &buf), 
+                isOn: FfiConverterBool.read(from: &buf), 
+                isStandby: FfiConverterBool.read(from: &buf), 
+                isSyncing: FfiConverterBool.read(from: &buf), 
+                stoppedReason: FfiConverterOptionTypeSpiralAgentStopReason.read(from: &buf), 
+                pause: FfiConverterOptionTypeSpiralAgentPause.read(from: &buf), 
+                languages: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterTranslation, into buf: inout [UInt8]) {
+        FfiConverterInt32.write(value.revision, into: &buf)
+        FfiConverterOptionTypeSpiralTranslationSource.write(value.source, into: &buf)
+        FfiConverterOptionTypeSpiralTranslationStyle.write(value.style, into: &buf)
+        FfiConverterOptionString.write(value.forLanguage, into: &buf)
+        FfiConverterOptionSequenceString.write(value.pocket, into: &buf)
+        FfiConverterSequenceTypeSpiralAgentCenterLane.write(value.lanes, into: &buf)
+        FfiConverterBool.write(value.isOn, into: &buf)
+        FfiConverterBool.write(value.isStandby, into: &buf)
+        FfiConverterBool.write(value.isSyncing, into: &buf)
+        FfiConverterOptionTypeSpiralAgentStopReason.write(value.stoppedReason, into: &buf)
+        FfiConverterOptionTypeSpiralAgentPause.write(value.pause, into: &buf)
+        FfiConverterSequenceString.write(value.languages, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterTranslation_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterTranslation {
+    return try FfiConverterTypeSpiralAgentCenterTranslation.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterTranslation_lower(_ value: SpiralAgentCenterTranslation) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterTranslation.lower(value)
+}
+
+
+/**
+ * An «Undo» that ended.
+ */
+public struct SpiralAgentCenterUndo: Equatable, Hashable {
+    /**
+     * The assistant's Matrix user ID, as in its action.
+     */
+    public var agentMxid: String
+    public var end: SpiralAgentCenterUndoEnd
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The assistant's Matrix user ID, as in its action.
+         */agentMxid: String, end: SpiralAgentCenterUndoEnd) {
+        self.agentMxid = agentMxid
+        self.end = end
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterUndo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterUndo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterUndo {
+        return
+            try SpiralAgentCenterUndo(
+                agentMxid: FfiConverterString.read(from: &buf), 
+                end: FfiConverterTypeSpiralAgentCenterUndoEnd.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentCenterUndo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.agentMxid, into: &buf)
+        FfiConverterTypeSpiralAgentCenterUndoEnd.write(value.end, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterUndo_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterUndo {
+    return try FfiConverterTypeSpiralAgentCenterUndo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterUndo_lower(_ value: SpiralAgentCenterUndo) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterUndo.lower(value)
+}
+
+
+/**
+ * An agent's document, read for showing it.
+ */
+public struct SpiralAgentLive: Equatable, Hashable {
+    public var isSpeaking: Bool
+    /**
+     * The intent's languages while on, producing or standing by.
+     */
+    public var languages: [String]
+    /**
+     * Its lanes while active.
+     */
+    public var lanes: [SpiralTranslationLane]
+    public var isStandby: Bool
+    public var stoppedReason: SpiralAgentStopReason?
+    public var owner: String?
+    /**
+     * The owner's room tool turned it on.
+     */
+    public var isFromTool: Bool
+    public var style: SpiralTranslationStyle?
+    public var coversMe: SpiralCoversMe?
+    /**
+     * Stopped by a limit.
+     */
+    public var isPaused: Bool
+    public var isRecording: Bool
+    public var isSummaryArmed: Bool
+    public var isConversationActive: Bool
+    public var isLeaving: Bool
+    public var isWaitingForPeople: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(isSpeaking: Bool, 
+        /**
+         * The intent's languages while on, producing or standing by.
+         */languages: [String], 
+        /**
+         * Its lanes while active.
+         */lanes: [SpiralTranslationLane], isStandby: Bool, stoppedReason: SpiralAgentStopReason?, owner: String?, 
+        /**
+         * The owner's room tool turned it on.
+         */isFromTool: Bool, style: SpiralTranslationStyle?, coversMe: SpiralCoversMe?, 
+        /**
+         * Stopped by a limit.
+         */isPaused: Bool, isRecording: Bool, isSummaryArmed: Bool, isConversationActive: Bool, isLeaving: Bool, isWaitingForPeople: Bool) {
+        self.isSpeaking = isSpeaking
+        self.languages = languages
+        self.lanes = lanes
+        self.isStandby = isStandby
+        self.stoppedReason = stoppedReason
+        self.owner = owner
+        self.isFromTool = isFromTool
+        self.style = style
+        self.coversMe = coversMe
+        self.isPaused = isPaused
+        self.isRecording = isRecording
+        self.isSummaryArmed = isSummaryArmed
+        self.isConversationActive = isConversationActive
+        self.isLeaving = isLeaving
+        self.isWaitingForPeople = isWaitingForPeople
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentLive: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentLive: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentLive {
+        return
+            try SpiralAgentLive(
+                isSpeaking: FfiConverterBool.read(from: &buf), 
+                languages: FfiConverterSequenceString.read(from: &buf), 
+                lanes: FfiConverterSequenceTypeSpiralTranslationLane.read(from: &buf), 
+                isStandby: FfiConverterBool.read(from: &buf), 
+                stoppedReason: FfiConverterOptionTypeSpiralAgentStopReason.read(from: &buf), 
+                owner: FfiConverterOptionString.read(from: &buf), 
+                isFromTool: FfiConverterBool.read(from: &buf), 
+                style: FfiConverterOptionTypeSpiralTranslationStyle.read(from: &buf), 
+                coversMe: FfiConverterOptionTypeSpiralCoversMe.read(from: &buf), 
+                isPaused: FfiConverterBool.read(from: &buf), 
+                isRecording: FfiConverterBool.read(from: &buf), 
+                isSummaryArmed: FfiConverterBool.read(from: &buf), 
+                isConversationActive: FfiConverterBool.read(from: &buf), 
+                isLeaving: FfiConverterBool.read(from: &buf), 
+                isWaitingForPeople: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentLive, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.isSpeaking, into: &buf)
+        FfiConverterSequenceString.write(value.languages, into: &buf)
+        FfiConverterSequenceTypeSpiralTranslationLane.write(value.lanes, into: &buf)
+        FfiConverterBool.write(value.isStandby, into: &buf)
+        FfiConverterOptionTypeSpiralAgentStopReason.write(value.stoppedReason, into: &buf)
+        FfiConverterOptionString.write(value.owner, into: &buf)
+        FfiConverterBool.write(value.isFromTool, into: &buf)
+        FfiConverterOptionTypeSpiralTranslationStyle.write(value.style, into: &buf)
+        FfiConverterOptionTypeSpiralCoversMe.write(value.coversMe, into: &buf)
+        FfiConverterBool.write(value.isPaused, into: &buf)
+        FfiConverterBool.write(value.isRecording, into: &buf)
+        FfiConverterBool.write(value.isSummaryArmed, into: &buf)
+        FfiConverterBool.write(value.isConversationActive, into: &buf)
+        FfiConverterBool.write(value.isLeaving, into: &buf)
+        FfiConverterBool.write(value.isWaitingForPeople, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentLive_lift(_ buf: RustBuffer) throws -> SpiralAgentLive {
+    return try FfiConverterTypeSpiralAgentLive.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentLive_lower(_ value: SpiralAgentLive) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentLive.lower(value)
+}
+
+
+/**
+ * The owner's own writes the app still holds live: each replaces the
+ * document's fact until the document says it.
+ */
+public struct SpiralAgentOverrides: Equatable, Hashable {
+    public var languages: [String]?
+    public var recording: Bool?
+    public var summary: Bool?
+    public var conversation: Bool?
+    public var isLeaving: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(languages: [String]?, recording: Bool?, summary: Bool?, conversation: Bool?, isLeaving: Bool) {
+        self.languages = languages
+        self.recording = recording
+        self.summary = summary
+        self.conversation = conversation
+        self.isLeaving = isLeaving
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentOverrides: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentOverrides: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentOverrides {
+        return
+            try SpiralAgentOverrides(
+                languages: FfiConverterOptionSequenceString.read(from: &buf), 
+                recording: FfiConverterOptionBool.read(from: &buf), 
+                summary: FfiConverterOptionBool.read(from: &buf), 
+                conversation: FfiConverterOptionBool.read(from: &buf), 
+                isLeaving: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentOverrides, into buf: inout [UInt8]) {
+        FfiConverterOptionSequenceString.write(value.languages, into: &buf)
+        FfiConverterOptionBool.write(value.recording, into: &buf)
+        FfiConverterOptionBool.write(value.summary, into: &buf)
+        FfiConverterOptionBool.write(value.conversation, into: &buf)
+        FfiConverterBool.write(value.isLeaving, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentOverrides_lift(_ buf: RustBuffer) throws -> SpiralAgentOverrides {
+    return try FfiConverterTypeSpiralAgentOverrides.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentOverrides_lower(_ value: SpiralAgentOverrides) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentOverrides.lower(value)
+}
+
+
+/**
+ * What the pill says; the words stay the app's.
+ */
+public struct SpiralAgentPill: Equatable, Hashable {
+    public var slot: SpiralPillSlot
+    public var line: SpiralPillLine
+    /**
+     * The critical ink.
+     */
+    public var isCritical: Bool
+    public var chip: SpiralPillChip?
+    /**
+     * Translating: the languages the screen reader names in full; else it
+     * reads the line after the name.
+     */
+    public var spokenLanguages: [String]?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(slot: SpiralPillSlot, line: SpiralPillLine, 
+        /**
+         * The critical ink.
+         */isCritical: Bool, chip: SpiralPillChip?, 
+        /**
+         * Translating: the languages the screen reader names in full; else it
+         * reads the line after the name.
+         */spokenLanguages: [String]?) {
+        self.slot = slot
+        self.line = line
+        self.isCritical = isCritical
+        self.chip = chip
+        self.spokenLanguages = spokenLanguages
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentPill: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentPill: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentPill {
+        return
+            try SpiralAgentPill(
+                slot: FfiConverterTypeSpiralPillSlot.read(from: &buf), 
+                line: FfiConverterTypeSpiralPillLine.read(from: &buf), 
+                isCritical: FfiConverterBool.read(from: &buf), 
+                chip: FfiConverterOptionTypeSpiralPillChip.read(from: &buf), 
+                spokenLanguages: FfiConverterOptionSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentPill, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralPillSlot.write(value.slot, into: &buf)
+        FfiConverterTypeSpiralPillLine.write(value.line, into: &buf)
+        FfiConverterBool.write(value.isCritical, into: &buf)
+        FfiConverterOptionTypeSpiralPillChip.write(value.chip, into: &buf)
+        FfiConverterOptionSequenceString.write(value.spokenLanguages, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentPill_lift(_ buf: RustBuffer) throws -> SpiralAgentPill {
+    return try FfiConverterTypeSpiralAgentPill.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentPill_lower(_ value: SpiralAgentPill) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentPill.lower(value)
+}
+
+
+/**
+ * What the pill reads of its agent.
+ */
+public struct SpiralAgentPillFacts: Equatable, Hashable {
+    public var event: SpiralAgentEvent
+    public var isLeaving: Bool
+    public var isTakingNotes: Bool
+    public var failedDelivery: SpiralFailedDelivery?
+    /**
+     * My assistant was called while the call still rings.
+     */
+    public var joinsWhenAnswered: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(event: SpiralAgentEvent, isLeaving: Bool, isTakingNotes: Bool, failedDelivery: SpiralFailedDelivery?, 
+        /**
+         * My assistant was called while the call still rings.
+         */joinsWhenAnswered: Bool) {
+        self.event = event
+        self.isLeaving = isLeaving
+        self.isTakingNotes = isTakingNotes
+        self.failedDelivery = failedDelivery
+        self.joinsWhenAnswered = joinsWhenAnswered
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentPillFacts: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentPillFacts: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentPillFacts {
+        return
+            try SpiralAgentPillFacts(
+                event: FfiConverterTypeSpiralAgentEvent.read(from: &buf), 
+                isLeaving: FfiConverterBool.read(from: &buf), 
+                isTakingNotes: FfiConverterBool.read(from: &buf), 
+                failedDelivery: FfiConverterOptionTypeSpiralFailedDelivery.read(from: &buf), 
+                joinsWhenAnswered: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentPillFacts, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralAgentEvent.write(value.event, into: &buf)
+        FfiConverterBool.write(value.isLeaving, into: &buf)
+        FfiConverterBool.write(value.isTakingNotes, into: &buf)
+        FfiConverterOptionTypeSpiralFailedDelivery.write(value.failedDelivery, into: &buf)
+        FfiConverterBool.write(value.joinsWhenAnswered, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentPillFacts_lift(_ buf: RustBuffer) throws -> SpiralAgentPillFacts {
+    return try FfiConverterTypeSpiralAgentPillFacts.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentPillFacts_lower(_ value: SpiralAgentPillFacts) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentPillFacts.lower(value)
+}
+
+
+/**
+ * What is shown of an agent. Given back as input, every field is read.
+ */
+public struct SpiralAgentShown: Equatable, Hashable {
+    public var presence: SpiralAgentPresence
+    public var event: SpiralAgentEvent
+    public var languages: [String]
+    public var style: SpiralTranslationStyle?
+    public var isRecording: Bool
+    public var isSummaryArmed: Bool
+    public var isConversationActive: Bool
+    public var isPaused: Bool
+    public var isStandby: Bool
+    /**
+     * The wave.
+     */
+    public var isAiring: Bool
+    public var isTranslating: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(presence: SpiralAgentPresence, event: SpiralAgentEvent, languages: [String], style: SpiralTranslationStyle?, isRecording: Bool, isSummaryArmed: Bool, isConversationActive: Bool, isPaused: Bool, isStandby: Bool, 
+        /**
+         * The wave.
+         */isAiring: Bool, isTranslating: Bool) {
+        self.presence = presence
+        self.event = event
+        self.languages = languages
+        self.style = style
+        self.isRecording = isRecording
+        self.isSummaryArmed = isSummaryArmed
+        self.isConversationActive = isConversationActive
+        self.isPaused = isPaused
+        self.isStandby = isStandby
+        self.isAiring = isAiring
+        self.isTranslating = isTranslating
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentShown: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentShown: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentShown {
+        return
+            try SpiralAgentShown(
+                presence: FfiConverterTypeSpiralAgentPresence.read(from: &buf), 
+                event: FfiConverterTypeSpiralAgentEvent.read(from: &buf), 
+                languages: FfiConverterSequenceString.read(from: &buf), 
+                style: FfiConverterOptionTypeSpiralTranslationStyle.read(from: &buf), 
+                isRecording: FfiConverterBool.read(from: &buf), 
+                isSummaryArmed: FfiConverterBool.read(from: &buf), 
+                isConversationActive: FfiConverterBool.read(from: &buf), 
+                isPaused: FfiConverterBool.read(from: &buf), 
+                isStandby: FfiConverterBool.read(from: &buf), 
+                isAiring: FfiConverterBool.read(from: &buf), 
+                isTranslating: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentShown, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralAgentPresence.write(value.presence, into: &buf)
+        FfiConverterTypeSpiralAgentEvent.write(value.event, into: &buf)
+        FfiConverterSequenceString.write(value.languages, into: &buf)
+        FfiConverterOptionTypeSpiralTranslationStyle.write(value.style, into: &buf)
+        FfiConverterBool.write(value.isRecording, into: &buf)
+        FfiConverterBool.write(value.isSummaryArmed, into: &buf)
+        FfiConverterBool.write(value.isConversationActive, into: &buf)
+        FfiConverterBool.write(value.isPaused, into: &buf)
+        FfiConverterBool.write(value.isStandby, into: &buf)
+        FfiConverterBool.write(value.isAiring, into: &buf)
+        FfiConverterBool.write(value.isTranslating, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentShown_lift(_ buf: RustBuffer) throws -> SpiralAgentShown {
+    return try FfiConverterTypeSpiralAgentShown.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentShown_lower(_ value: SpiralAgentShown) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentShown.lower(value)
+}
+
+
+/**
+ * Everything a valid agent document says.
+ */
+public struct SpiralAgentState: Equatable, Hashable {
+    public var lifecycle: SpiralAgentLifecycle
+    public var leavingReason: SpiralAgentStopReason?
+    /**
+     * An integer, else none: diagnostics only.
+     */
+    public var modeEpoch: Int64?
+    public var callGate: SpiralAgentCallGate?
+    public var isRecording: Bool
+    /**
+     * A recording function, active or only armed.
+     */
+    public var holdsRecording: Bool
+    public var isSummaryArmed: Bool
+    public var isConversationActive: Bool
+    public var translation: SpiralAgentTranslation
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(lifecycle: SpiralAgentLifecycle, leavingReason: SpiralAgentStopReason?, 
+        /**
+         * An integer, else none: diagnostics only.
+         */modeEpoch: Int64?, callGate: SpiralAgentCallGate?, isRecording: Bool, 
+        /**
+         * A recording function, active or only armed.
+         */holdsRecording: Bool, isSummaryArmed: Bool, isConversationActive: Bool, translation: SpiralAgentTranslation) {
+        self.lifecycle = lifecycle
+        self.leavingReason = leavingReason
+        self.modeEpoch = modeEpoch
+        self.callGate = callGate
+        self.isRecording = isRecording
+        self.holdsRecording = holdsRecording
+        self.isSummaryArmed = isSummaryArmed
+        self.isConversationActive = isConversationActive
+        self.translation = translation
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentState: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentState {
+        return
+            try SpiralAgentState(
+                lifecycle: FfiConverterTypeSpiralAgentLifecycle.read(from: &buf), 
+                leavingReason: FfiConverterOptionTypeSpiralAgentStopReason.read(from: &buf), 
+                modeEpoch: FfiConverterOptionInt64.read(from: &buf), 
+                callGate: FfiConverterOptionTypeSpiralAgentCallGate.read(from: &buf), 
+                isRecording: FfiConverterBool.read(from: &buf), 
+                holdsRecording: FfiConverterBool.read(from: &buf), 
+                isSummaryArmed: FfiConverterBool.read(from: &buf), 
+                isConversationActive: FfiConverterBool.read(from: &buf), 
+                translation: FfiConverterTypeSpiralAgentTranslation.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentState, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralAgentLifecycle.write(value.lifecycle, into: &buf)
+        FfiConverterOptionTypeSpiralAgentStopReason.write(value.leavingReason, into: &buf)
+        FfiConverterOptionInt64.write(value.modeEpoch, into: &buf)
+        FfiConverterOptionTypeSpiralAgentCallGate.write(value.callGate, into: &buf)
+        FfiConverterBool.write(value.isRecording, into: &buf)
+        FfiConverterBool.write(value.holdsRecording, into: &buf)
+        FfiConverterBool.write(value.isSummaryArmed, into: &buf)
+        FfiConverterBool.write(value.isConversationActive, into: &buf)
+        FfiConverterTypeSpiralAgentTranslation.write(value.translation, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentState_lift(_ buf: RustBuffer) throws -> SpiralAgentState {
+    return try FfiConverterTypeSpiralAgentState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentState_lower(_ value: SpiralAgentState) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentState.lower(value)
+}
+
+
+/**
+ * The document's first `translation` function, with what both apps derive
+ * from it; all empty when there is none.
+ *
+ * Given back as input, in a `SpiralCallRoster`, only the facts are read:
+ * `languages`, `produced_languages`, `is_standby` and `is_stopped_by_limit`
+ * are ignored and derived again from `is_active`, `lanes` and the rest.
+ */
+public struct SpiralAgentTranslation: Equatable, Hashable {
+    public var isActive: Bool
+    public var style: SpiralTranslationStyle?
+    public var source: SpiralTranslationSource?
+    public var forLanguage: String?
+    /**
+     * Exactly two strings, else none.
+     */
+    public var pocket: [String]?
+    public var owner: String?
+    public var lanes: [SpiralTranslationLane]
+    public var stoppedReason: SpiralAgentStopReason?
+    /**
+     * The intent's languages while on: none once stopped; else
+     * `for_language`, the pocket, or the lanes' languages.
+     */
+    public var languages: [String]
+    /**
+     * The languages its lanes air now, sorted.
+     */
+    public var producedLanguages: [String]
+    /**
+     * On, holding no lane.
+     */
+    public var isStandby: Bool
+    /**
+     * Stopped by the AI limit, the Call translation cap or the call's cap.
+     */
+    public var isStoppedByLimit: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(isActive: Bool, style: SpiralTranslationStyle?, source: SpiralTranslationSource?, forLanguage: String?, 
+        /**
+         * Exactly two strings, else none.
+         */pocket: [String]?, owner: String?, lanes: [SpiralTranslationLane], stoppedReason: SpiralAgentStopReason?, 
+        /**
+         * The intent's languages while on: none once stopped; else
+         * `for_language`, the pocket, or the lanes' languages.
+         */languages: [String], 
+        /**
+         * The languages its lanes air now, sorted.
+         */producedLanguages: [String], 
+        /**
+         * On, holding no lane.
+         */isStandby: Bool, 
+        /**
+         * Stopped by the AI limit, the Call translation cap or the call's cap.
+         */isStoppedByLimit: Bool) {
+        self.isActive = isActive
+        self.style = style
+        self.source = source
+        self.forLanguage = forLanguage
+        self.pocket = pocket
+        self.owner = owner
+        self.lanes = lanes
+        self.stoppedReason = stoppedReason
+        self.languages = languages
+        self.producedLanguages = producedLanguages
+        self.isStandby = isStandby
+        self.isStoppedByLimit = isStoppedByLimit
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAgentTranslation: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentTranslation: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentTranslation {
+        return
+            try SpiralAgentTranslation(
+                isActive: FfiConverterBool.read(from: &buf), 
+                style: FfiConverterOptionTypeSpiralTranslationStyle.read(from: &buf), 
+                source: FfiConverterOptionTypeSpiralTranslationSource.read(from: &buf), 
+                forLanguage: FfiConverterOptionString.read(from: &buf), 
+                pocket: FfiConverterOptionSequenceString.read(from: &buf), 
+                owner: FfiConverterOptionString.read(from: &buf), 
+                lanes: FfiConverterSequenceTypeSpiralTranslationLane.read(from: &buf), 
+                stoppedReason: FfiConverterOptionTypeSpiralAgentStopReason.read(from: &buf), 
+                languages: FfiConverterSequenceString.read(from: &buf), 
+                producedLanguages: FfiConverterSequenceString.read(from: &buf), 
+                isStandby: FfiConverterBool.read(from: &buf), 
+                isStoppedByLimit: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAgentTranslation, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.isActive, into: &buf)
+        FfiConverterOptionTypeSpiralTranslationStyle.write(value.style, into: &buf)
+        FfiConverterOptionTypeSpiralTranslationSource.write(value.source, into: &buf)
+        FfiConverterOptionString.write(value.forLanguage, into: &buf)
+        FfiConverterOptionSequenceString.write(value.pocket, into: &buf)
+        FfiConverterOptionString.write(value.owner, into: &buf)
+        FfiConverterSequenceTypeSpiralTranslationLane.write(value.lanes, into: &buf)
+        FfiConverterOptionTypeSpiralAgentStopReason.write(value.stoppedReason, into: &buf)
+        FfiConverterSequenceString.write(value.languages, into: &buf)
+        FfiConverterSequenceString.write(value.producedLanguages, into: &buf)
+        FfiConverterBool.write(value.isStandby, into: &buf)
+        FfiConverterBool.write(value.isStoppedByLimit, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentTranslation_lift(_ buf: RustBuffer) throws -> SpiralAgentTranslation {
+    return try FfiConverterTypeSpiralAgentTranslation.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentTranslation_lower(_ value: SpiralAgentTranslation) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentTranslation.lower(value)
+}
+
+
+/**
  * What the push of an action shows (W9 § 4.9): the app writes
  * `<kind> · <line>`, the kind alone without a line, the line alone for a
  * mention.
@@ -35891,6 +42170,2428 @@ public func FfiConverterTypeSpiralAppPostSummary_lower(_ value: SpiralAppPostSum
 
 
 /**
+ * The chat of a call with nobody but assistants. Pass whole lists: who of them
+ * is an agent is told here.
+ */
+public struct SpiralAssistantChat: Equatable, Hashable {
+    /**
+     * The members who joined, not those invited; none while they aren't
+     * loaded.
+     */
+    public var joined: [String]?
+    /**
+     * Whoever the room names until then: its service members and its heroes.
+     */
+    public var hinted: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The members who joined, not those invited; none while they aren't
+         * loaded.
+         */joined: [String]?, 
+        /**
+         * Whoever the room names until then: its service members and its heroes.
+         */hinted: [String]) {
+        self.joined = joined
+        self.hinted = hinted
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAssistantChat: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAssistantChat: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAssistantChat {
+        return
+            try SpiralAssistantChat(
+                joined: FfiConverterOptionSequenceString.read(from: &buf), 
+                hinted: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAssistantChat, into buf: inout [UInt8]) {
+        FfiConverterOptionSequenceString.write(value.joined, into: &buf)
+        FfiConverterSequenceString.write(value.hinted, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAssistantChat_lift(_ buf: RustBuffer) throws -> SpiralAssistantChat {
+    return try FfiConverterTypeSpiralAssistantChat.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAssistantChat_lower(_ value: SpiralAssistantChat) -> RustBuffer {
+    return FfiConverterTypeSpiralAssistantChat.lower(value)
+}
+
+
+/**
+ * What an add turns on.
+ */
+public struct SpiralAttachParams: Equatable, Hashable {
+    public var translation: SpiralVoiceTranslationParams?
+    public var recording: Bool
+    public var summary: Bool
+    public var conversation: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(translation: SpiralVoiceTranslationParams?, recording: Bool, summary: Bool, conversation: Bool) {
+        self.translation = translation
+        self.recording = recording
+        self.summary = summary
+        self.conversation = conversation
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralAttachParams: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAttachParams: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAttachParams {
+        return
+            try SpiralAttachParams(
+                translation: FfiConverterOptionTypeSpiralVoiceTranslationParams.read(from: &buf), 
+                recording: FfiConverterBool.read(from: &buf), 
+                summary: FfiConverterBool.read(from: &buf), 
+                conversation: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralAttachParams, into buf: inout [UInt8]) {
+        FfiConverterOptionTypeSpiralVoiceTranslationParams.write(value.translation, into: &buf)
+        FfiConverterBool.write(value.recording, into: &buf)
+        FfiConverterBool.write(value.summary, into: &buf)
+        FfiConverterBool.write(value.conversation, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAttachParams_lift(_ buf: RustBuffer) throws -> SpiralAttachParams {
+    return try FfiConverterTypeSpiralAttachParams.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAttachParams_lower(_ value: SpiralAttachParams) -> RustBuffer {
+    return FfiConverterTypeSpiralAttachParams.lower(value)
+}
+
+
+/**
+ * What a call notification amounts to, from the own user's point of view.
+ * It carries no words: the app says each case in its own.
+ */
+public struct SpiralCall: Equatable, Hashable {
+    /**
+     * What happened to the call.
+     */
+    public var outcome: SpiralCallOutcome
+    /**
+     * Voice or video.
+     */
+    public var kind: SpiralCallKind
+    /**
+     * Who rang.
+     */
+    public var direction: SpiralCallDirection
+    /**
+     * Counts as missed by the own user: in a DM the outcome `Missed`, in a
+     * group someone else's ring they neither joined on any device nor
+     * declined. False while the ring still rings or the call runs, and for a
+     * notification that wasn't a ring. Read it beside `outcome`: a `Group`
+     * call others talked in is missed by whoever wasn't there.
+     */
+    public var isMissed: Bool
+    /**
+     * When the answer turns with no event, in milliseconds since the epoch:
+     * set while my own call reads as running only because its ring still
+     * rings, and while the outcome is `Ringing` (`is_missed` turns true
+     * then). Read the answer again then (one timer for the tile).
+     */
+    public var ringsUntilTsMillis: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * What happened to the call.
+         */outcome: SpiralCallOutcome, 
+        /**
+         * Voice or video.
+         */kind: SpiralCallKind, 
+        /**
+         * Who rang.
+         */direction: SpiralCallDirection, 
+        /**
+         * Counts as missed by the own user: in a DM the outcome `Missed`, in a
+         * group someone else's ring they neither joined on any device nor
+         * declined. False while the ring still rings or the call runs, and for a
+         * notification that wasn't a ring. Read it beside `outcome`: a `Group`
+         * call others talked in is missed by whoever wasn't there.
+         */isMissed: Bool, 
+        /**
+         * When the answer turns with no event, in milliseconds since the epoch:
+         * set while my own call reads as running only because its ring still
+         * rings, and while the outcome is `Ringing` (`is_missed` turns true
+         * then). Read the answer again then (one timer for the tile).
+         */ringsUntilTsMillis: UInt64?) {
+        self.outcome = outcome
+        self.kind = kind
+        self.direction = direction
+        self.isMissed = isMissed
+        self.ringsUntilTsMillis = ringsUntilTsMillis
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCall: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCall: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCall {
+        return
+            try SpiralCall(
+                outcome: FfiConverterTypeSpiralCallOutcome.read(from: &buf), 
+                kind: FfiConverterTypeSpiralCallKind.read(from: &buf), 
+                direction: FfiConverterTypeSpiralCallDirection.read(from: &buf), 
+                isMissed: FfiConverterBool.read(from: &buf), 
+                ringsUntilTsMillis: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCall, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralCallOutcome.write(value.outcome, into: &buf)
+        FfiConverterTypeSpiralCallKind.write(value.kind, into: &buf)
+        FfiConverterTypeSpiralCallDirection.write(value.direction, into: &buf)
+        FfiConverterBool.write(value.isMissed, into: &buf)
+        FfiConverterOptionUInt64.write(value.ringsUntilTsMillis, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCall_lift(_ buf: RustBuffer) throws -> SpiralCall {
+    return try FfiConverterTypeSpiralCall.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCall_lower(_ value: SpiralCall) -> RustBuffer {
+    return FfiConverterTypeSpiralCall.lower(value)
+}
+
+
+/**
+ * An agent's valid document, by the agent's Matrix user ID.
+ */
+public struct SpiralCallAgentDocument: Equatable, Hashable {
+    public var userId: String
+    public var state: SpiralAgentState
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(userId: String, state: SpiralAgentState) {
+        self.userId = userId
+        self.state = state
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallAgentDocument: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallAgentDocument: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallAgentDocument {
+        return
+            try SpiralCallAgentDocument(
+                userId: FfiConverterString.read(from: &buf), 
+                state: FfiConverterTypeSpiralAgentState.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallAgentDocument, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.userId, into: &buf)
+        FfiConverterTypeSpiralAgentState.write(value.state, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallAgentDocument_lift(_ buf: RustBuffer) throws -> SpiralCallAgentDocument {
+    return try FfiConverterTypeSpiralCallAgentDocument.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallAgentDocument_lower(_ value: SpiralCallAgentDocument) -> RustBuffer {
+    return FfiConverterTypeSpiralCallAgentDocument.lower(value)
+}
+
+
+/**
+ * A remote audio publication.
+ */
+public struct SpiralCallAudioPublication: Equatable, Hashable {
+    /**
+     * Its publisher's LiveKit identity.
+     */
+    public var identity: String
+    public var sid: String
+    /**
+     * `lt:…` for a translation.
+     */
+    public var name: String
+    /**
+     * Its source is a shared screen's audio, not a microphone.
+     */
+    public var isScreenShareAudio: Bool
+    public var isSubscribed: Bool
+    /**
+     * Its publisher muted it.
+     */
+    public var isMuted: Bool
+    /**
+     * The server declares it encrypted (iOS `encryptionType != .none`,
+     * Android `encryptionType != NONE`; false until its track info
+     * arrives). In an encrypted call an unencrypted one is refused: it never
+     * airs, whatever its subscription says.
+     */
+    public var isEncrypted: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Its publisher's LiveKit identity.
+         */identity: String, sid: String, 
+        /**
+         * `lt:…` for a translation.
+         */name: String, 
+        /**
+         * Its source is a shared screen's audio, not a microphone.
+         */isScreenShareAudio: Bool, isSubscribed: Bool, 
+        /**
+         * Its publisher muted it.
+         */isMuted: Bool, 
+        /**
+         * The server declares it encrypted (iOS `encryptionType != .none`,
+         * Android `encryptionType != NONE`; false until its track info
+         * arrives). In an encrypted call an unencrypted one is refused: it never
+         * airs, whatever its subscription says.
+         */isEncrypted: Bool) {
+        self.identity = identity
+        self.sid = sid
+        self.name = name
+        self.isScreenShareAudio = isScreenShareAudio
+        self.isSubscribed = isSubscribed
+        self.isMuted = isMuted
+        self.isEncrypted = isEncrypted
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallAudioPublication: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallAudioPublication: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallAudioPublication {
+        return
+            try SpiralCallAudioPublication(
+                identity: FfiConverterString.read(from: &buf), 
+                sid: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                isScreenShareAudio: FfiConverterBool.read(from: &buf), 
+                isSubscribed: FfiConverterBool.read(from: &buf), 
+                isMuted: FfiConverterBool.read(from: &buf), 
+                isEncrypted: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallAudioPublication, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.identity, into: &buf)
+        FfiConverterString.write(value.sid, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterBool.write(value.isScreenShareAudio, into: &buf)
+        FfiConverterBool.write(value.isSubscribed, into: &buf)
+        FfiConverterBool.write(value.isMuted, into: &buf)
+        FfiConverterBool.write(value.isEncrypted, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallAudioPublication_lift(_ buf: RustBuffer) throws -> SpiralCallAudioPublication {
+    return try FfiConverterTypeSpiralCallAudioPublication.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallAudioPublication_lower(_ value: SpiralCallAudioPublication) -> RustBuffer {
+    return FfiConverterTypeSpiralCallAudioPublication.lower(value)
+}
+
+
+/**
+ * Somebody on the SFU, also one whose membership ended and whose connection is
+ * still there, whom the roster no longer has.
+ */
+public struct SpiralCallConnection: Equatable, Hashable {
+    public var userId: String
+    /**
+     * LiveKit's kind is `AGENT`.
+     */
+    public var isLivekitAgent: Bool
+    /**
+     * Their microphone or camera is on, or they speak.
+     */
+    public var hasLiveMedia: Bool
+    /**
+     * Their media is let in: their membership is known and trusted.
+     */
+    public var isAuthorized: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(userId: String, 
+        /**
+         * LiveKit's kind is `AGENT`.
+         */isLivekitAgent: Bool, 
+        /**
+         * Their microphone or camera is on, or they speak.
+         */hasLiveMedia: Bool, 
+        /**
+         * Their media is let in: their membership is known and trusted.
+         */isAuthorized: Bool) {
+        self.userId = userId
+        self.isLivekitAgent = isLivekitAgent
+        self.hasLiveMedia = hasLiveMedia
+        self.isAuthorized = isAuthorized
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallConnection: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallConnection: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallConnection {
+        return
+            try SpiralCallConnection(
+                userId: FfiConverterString.read(from: &buf), 
+                isLivekitAgent: FfiConverterBool.read(from: &buf), 
+                hasLiveMedia: FfiConverterBool.read(from: &buf), 
+                isAuthorized: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallConnection, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.userId, into: &buf)
+        FfiConverterBool.write(value.isLivekitAgent, into: &buf)
+        FfiConverterBool.write(value.hasLiveMedia, into: &buf)
+        FfiConverterBool.write(value.isAuthorized, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallConnection_lift(_ buf: RustBuffer) throws -> SpiralCallConnection {
+    return try FfiConverterTypeSpiralCallConnection.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallConnection_lower(_ value: SpiralCallConnection) -> RustBuffer {
+    return FfiConverterTypeSpiralCallConnection.lower(value)
+}
+
+
+/**
+ * A list as it is now: whole, not a change to the last one.
+ */
+public struct SpiralCallHistoryState: Equatable, Hashable {
+    /**
+     * The newest first.
+     */
+    public var rows: [SpiralCallRow]
+    /**
+     * There are older rows than these, or there may be: [`load_more`] asks for
+     * them. While the coverage is `Filling` or `Resting` it is true with no
+     * older row here, and what comes of asking may take a while.
+     *
+     * [`load_more`]: SpiralCallHistorySubscription::load_more
+     */
+    public var hasMore: Bool
+    public var coverage: SpiralCallCoverage
+    /**
+     * How many calls rang whose keys haven't come, so that nothing can be said
+     * of them: an empty list means «no calls» only with `Complete` and none of
+     * these. Some may never come.
+     */
+    public var unreadCalls: UInt32
+    /**
+     * Which query the rows answer, as it was given to [`set_query`]; empty for
+     * none. A blank one is none. An update that was on its way when the query
+     * changed still has the one before: its rows are no answer to the new
+     * one.
+     *
+     * [`set_query`]: SpiralCallHistorySubscription::set_query
+     */
+    public var query: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The newest first.
+         */rows: [SpiralCallRow], 
+        /**
+         * There are older rows than these, or there may be: [`load_more`] asks for
+         * them. While the coverage is `Filling` or `Resting` it is true with no
+         * older row here, and what comes of asking may take a while.
+         *
+         * [`load_more`]: SpiralCallHistorySubscription::load_more
+         */hasMore: Bool, coverage: SpiralCallCoverage, 
+        /**
+         * How many calls rang whose keys haven't come, so that nothing can be said
+         * of them: an empty list means «no calls» only with `Complete` and none of
+         * these. Some may never come.
+         */unreadCalls: UInt32, 
+        /**
+         * Which query the rows answer, as it was given to [`set_query`]; empty for
+         * none. A blank one is none. An update that was on its way when the query
+         * changed still has the one before: its rows are no answer to the new
+         * one.
+         *
+         * [`set_query`]: SpiralCallHistorySubscription::set_query
+         */query: String) {
+        self.rows = rows
+        self.hasMore = hasMore
+        self.coverage = coverage
+        self.unreadCalls = unreadCalls
+        self.query = query
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallHistoryState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallHistoryState: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallHistoryState {
+        return
+            try SpiralCallHistoryState(
+                rows: FfiConverterSequenceTypeSpiralCallRow.read(from: &buf), 
+                hasMore: FfiConverterBool.read(from: &buf), 
+                coverage: FfiConverterTypeSpiralCallCoverage.read(from: &buf), 
+                unreadCalls: FfiConverterUInt32.read(from: &buf), 
+                query: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallHistoryState, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeSpiralCallRow.write(value.rows, into: &buf)
+        FfiConverterBool.write(value.hasMore, into: &buf)
+        FfiConverterTypeSpiralCallCoverage.write(value.coverage, into: &buf)
+        FfiConverterUInt32.write(value.unreadCalls, into: &buf)
+        FfiConverterString.write(value.query, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallHistoryState_lift(_ buf: RustBuffer) throws -> SpiralCallHistoryState {
+    return try FfiConverterTypeSpiralCallHistoryState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallHistoryState_lower(_ value: SpiralCallHistoryState) -> RustBuffer {
+    return FfiConverterTypeSpiralCallHistoryState.lower(value)
+}
+
+
+/**
+ * An agent as it was last on the SFU.
+ */
+public struct SpiralCallKnownAgent: Equatable, Hashable {
+    public var participant: SpiralCallParticipant
+    public var hasMembership: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(participant: SpiralCallParticipant, hasMembership: Bool) {
+        self.participant = participant
+        self.hasMembership = hasMembership
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallKnownAgent: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallKnownAgent: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallKnownAgent {
+        return
+            try SpiralCallKnownAgent(
+                participant: FfiConverterTypeSpiralCallParticipant.read(from: &buf), 
+                hasMembership: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallKnownAgent, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralCallParticipant.write(value.participant, into: &buf)
+        FfiConverterBool.write(value.hasMembership, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallKnownAgent_lift(_ buf: RustBuffer) throws -> SpiralCallKnownAgent {
+    return try FfiConverterTypeSpiralCallKnownAgent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallKnownAgent_lower(_ value: SpiralCallKnownAgent) -> RustBuffer {
+    return FfiConverterTypeSpiralCallKnownAgent.lower(value)
+}
+
+
+/**
+ * A lane that aired on this device.
+ */
+public struct SpiralCallLaneSeen: Equatable, Hashable {
+    public var agentIdentity: String
+    public var language: String
+    public var speaker: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(agentIdentity: String, language: String, speaker: String) {
+        self.agentIdentity = agentIdentity
+        self.language = language
+        self.speaker = speaker
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallLaneSeen: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallLaneSeen: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallLaneSeen {
+        return
+            try SpiralCallLaneSeen(
+                agentIdentity: FfiConverterString.read(from: &buf), 
+                language: FfiConverterString.read(from: &buf), 
+                speaker: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallLaneSeen, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.agentIdentity, into: &buf)
+        FfiConverterString.write(value.language, into: &buf)
+        FfiConverterString.write(value.speaker, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallLaneSeen_lift(_ buf: RustBuffer) throws -> SpiralCallLaneSeen {
+    return try FfiConverterTypeSpiralCallLaneSeen.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallLaneSeen_lower(_ value: SpiralCallLaneSeen) -> RustBuffer {
+    return FfiConverterTypeSpiralCallLaneSeen.lower(value)
+}
+
+
+/**
+ * One look's answer.
+ */
+public struct SpiralCallListening: Equatable, Hashable {
+    /**
+     * To give back at the next look.
+     */
+    public var memory: SpiralCallListeningMemory
+    /**
+     * The language heard; none is the original.
+     */
+    public var channel: String?
+    /**
+     * Every language some active translation airs now, sorted.
+     */
+    public var producedLanguages: [String]
+    /**
+     * The covered speakers, each with the channel's language.
+     */
+    public var covered: [String: String]
+    /**
+     * Heard in full: their translation faltered. One may be among
+     * `unaired_speakers` too.
+     */
+    public var falteredSpeakers: [String]
+    /**
+     * Their pill says «Original voice».
+     */
+    public var falteredAgents: [String]
+    /**
+     * Heard in full: released after 4 s of their own speech since a lane of
+     * theirs last aired, or with none ever.
+     */
+    public var unairedSpeakers: [String]
+    /**
+     * Whose microphones play quietly under their translation.
+     */
+    public var duckedSpeakers: [String]
+    /**
+     * Every identity of a ducked speaker. The gains to write are
+     * `track_gains`: shared-screen audio has the same identity.
+     */
+    public var duckedIdentities: [String]
+    /**
+     * One gain for every publication of `tracks`, in their order.
+     */
+    public var trackGains: [SpiralCallTrackGain]
+    /**
+     * When to look again with unchanged inputs; none when nothing is
+     * pending.
+     */
+    public var nextLookAtMs: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * To give back at the next look.
+         */memory: SpiralCallListeningMemory, 
+        /**
+         * The language heard; none is the original.
+         */channel: String?, 
+        /**
+         * Every language some active translation airs now, sorted.
+         */producedLanguages: [String], 
+        /**
+         * The covered speakers, each with the channel's language.
+         */covered: [String: String], 
+        /**
+         * Heard in full: their translation faltered. One may be among
+         * `unaired_speakers` too.
+         */falteredSpeakers: [String], 
+        /**
+         * Their pill says «Original voice».
+         */falteredAgents: [String], 
+        /**
+         * Heard in full: released after 4 s of their own speech since a lane of
+         * theirs last aired, or with none ever.
+         */unairedSpeakers: [String], 
+        /**
+         * Whose microphones play quietly under their translation.
+         */duckedSpeakers: [String], 
+        /**
+         * Every identity of a ducked speaker. The gains to write are
+         * `track_gains`: shared-screen audio has the same identity.
+         */duckedIdentities: [String], 
+        /**
+         * One gain for every publication of `tracks`, in their order.
+         */trackGains: [SpiralCallTrackGain], 
+        /**
+         * When to look again with unchanged inputs; none when nothing is
+         * pending.
+         */nextLookAtMs: UInt64?) {
+        self.memory = memory
+        self.channel = channel
+        self.producedLanguages = producedLanguages
+        self.covered = covered
+        self.falteredSpeakers = falteredSpeakers
+        self.falteredAgents = falteredAgents
+        self.unairedSpeakers = unairedSpeakers
+        self.duckedSpeakers = duckedSpeakers
+        self.duckedIdentities = duckedIdentities
+        self.trackGains = trackGains
+        self.nextLookAtMs = nextLookAtMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallListening: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallListening: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallListening {
+        return
+            try SpiralCallListening(
+                memory: FfiConverterTypeSpiralCallListeningMemory.read(from: &buf), 
+                channel: FfiConverterOptionString.read(from: &buf), 
+                producedLanguages: FfiConverterSequenceString.read(from: &buf), 
+                covered: FfiConverterDictionaryStringString.read(from: &buf), 
+                falteredSpeakers: FfiConverterSequenceString.read(from: &buf), 
+                falteredAgents: FfiConverterSequenceString.read(from: &buf), 
+                unairedSpeakers: FfiConverterSequenceString.read(from: &buf), 
+                duckedSpeakers: FfiConverterSequenceString.read(from: &buf), 
+                duckedIdentities: FfiConverterSequenceString.read(from: &buf), 
+                trackGains: FfiConverterSequenceTypeSpiralCallTrackGain.read(from: &buf), 
+                nextLookAtMs: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallListening, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralCallListeningMemory.write(value.memory, into: &buf)
+        FfiConverterOptionString.write(value.channel, into: &buf)
+        FfiConverterSequenceString.write(value.producedLanguages, into: &buf)
+        FfiConverterDictionaryStringString.write(value.covered, into: &buf)
+        FfiConverterSequenceString.write(value.falteredSpeakers, into: &buf)
+        FfiConverterSequenceString.write(value.falteredAgents, into: &buf)
+        FfiConverterSequenceString.write(value.unairedSpeakers, into: &buf)
+        FfiConverterSequenceString.write(value.duckedSpeakers, into: &buf)
+        FfiConverterSequenceString.write(value.duckedIdentities, into: &buf)
+        FfiConverterSequenceTypeSpiralCallTrackGain.write(value.trackGains, into: &buf)
+        FfiConverterOptionUInt64.write(value.nextLookAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallListening_lift(_ buf: RustBuffer) throws -> SpiralCallListening {
+    return try FfiConverterTypeSpiralCallListening.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallListening_lower(_ value: SpiralCallListening) -> RustBuffer {
+    return FfiConverterTypeSpiralCallListening.lower(value)
+}
+
+
+/**
+ * What one look at the call reads.
+ */
+public struct SpiralCallListeningInputs: Equatable, Hashable {
+    public var ownUserId: String
+    /**
+     * The language chosen to hear, a catalogue code; none is the original.
+     */
+    public var choice: String?
+    /**
+     * The call encrypts its media. Pass true until that is known, so an
+     * unencrypted lane is refused rather than heard.
+     */
+    public var isCallEncrypted: Bool
+    /**
+     * The call's memberships, without the identities that departed.
+     */
+    public var memberships: [MatrixRtcMembership]
+    /**
+     * The participants on the SFU, without the departed.
+     */
+    public var participants: [SpiralCallParticipant]
+    /**
+     * Every remote audio publication.
+     */
+    public var tracks: [SpiralCallAudioPublication]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(ownUserId: String, 
+        /**
+         * The language chosen to hear, a catalogue code; none is the original.
+         */choice: String?, 
+        /**
+         * The call encrypts its media. Pass true until that is known, so an
+         * unencrypted lane is refused rather than heard.
+         */isCallEncrypted: Bool, 
+        /**
+         * The call's memberships, without the identities that departed.
+         */memberships: [MatrixRtcMembership], 
+        /**
+         * The participants on the SFU, without the departed.
+         */participants: [SpiralCallParticipant], 
+        /**
+         * Every remote audio publication.
+         */tracks: [SpiralCallAudioPublication]) {
+        self.ownUserId = ownUserId
+        self.choice = choice
+        self.isCallEncrypted = isCallEncrypted
+        self.memberships = memberships
+        self.participants = participants
+        self.tracks = tracks
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallListeningInputs: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallListeningInputs: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallListeningInputs {
+        return
+            try SpiralCallListeningInputs(
+                ownUserId: FfiConverterString.read(from: &buf), 
+                choice: FfiConverterOptionString.read(from: &buf), 
+                isCallEncrypted: FfiConverterBool.read(from: &buf), 
+                memberships: FfiConverterSequenceTypeMatrixRtcMembership.read(from: &buf), 
+                participants: FfiConverterSequenceTypeSpiralCallParticipant.read(from: &buf), 
+                tracks: FfiConverterSequenceTypeSpiralCallAudioPublication.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallListeningInputs, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.ownUserId, into: &buf)
+        FfiConverterOptionString.write(value.choice, into: &buf)
+        FfiConverterBool.write(value.isCallEncrypted, into: &buf)
+        FfiConverterSequenceTypeMatrixRtcMembership.write(value.memberships, into: &buf)
+        FfiConverterSequenceTypeSpiralCallParticipant.write(value.participants, into: &buf)
+        FfiConverterSequenceTypeSpiralCallAudioPublication.write(value.tracks, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallListeningInputs_lift(_ buf: RustBuffer) throws -> SpiralCallListeningInputs {
+    return try FfiConverterTypeSpiralCallListeningInputs.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallListeningInputs_lower(_ value: SpiralCallListeningInputs) -> RustBuffer {
+    return FfiConverterTypeSpiralCallListeningInputs.lower(value)
+}
+
+
+/**
+ * What listening remembers between looks: keep it per call, give it back.
+ * Empty lists and zero are a fresh record.
+ */
+public struct SpiralCallListeningMemory: Equatable, Hashable {
+    public var nowMs: UInt64
+    public var lanesSeen: [SpiralCallLaneSeen]
+    public var coverage: [SpiralCallUnairedCoverage]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(nowMs: UInt64, lanesSeen: [SpiralCallLaneSeen], coverage: [SpiralCallUnairedCoverage]) {
+        self.nowMs = nowMs
+        self.lanesSeen = lanesSeen
+        self.coverage = coverage
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallListeningMemory: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallListeningMemory: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallListeningMemory {
+        return
+            try SpiralCallListeningMemory(
+                nowMs: FfiConverterUInt64.read(from: &buf), 
+                lanesSeen: FfiConverterSequenceTypeSpiralCallLaneSeen.read(from: &buf), 
+                coverage: FfiConverterSequenceTypeSpiralCallUnairedCoverage.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallListeningMemory, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.nowMs, into: &buf)
+        FfiConverterSequenceTypeSpiralCallLaneSeen.write(value.lanesSeen, into: &buf)
+        FfiConverterSequenceTypeSpiralCallUnairedCoverage.write(value.coverage, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallListeningMemory_lift(_ buf: RustBuffer) throws -> SpiralCallListeningMemory {
+    return try FfiConverterTypeSpiralCallListeningMemory.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallListeningMemory_lower(_ value: SpiralCallListeningMemory) -> RustBuffer {
+    return FfiConverterTypeSpiralCallListeningMemory.lower(value)
+}
+
+
+/**
+ * A participant on the SFU, as LiveKit reports it.
+ */
+public struct SpiralCallParticipant: Equatable, Hashable {
+    /**
+     * Its LiveKit identity.
+     */
+    public var identity: String
+    /**
+     * LiveKit's kind is `AGENT`.
+     */
+    public var isLivekitAgent: Bool
+    /**
+     * Its `spiral.agent.state` attribute exactly as published.
+     */
+    public var agentState: String?
+    /**
+     * LiveKit says it speaks now: read by listening, not by
+     * `spiral_call_agents`.
+     */
+    public var isSpeaking: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Its LiveKit identity.
+         */identity: String, 
+        /**
+         * LiveKit's kind is `AGENT`.
+         */isLivekitAgent: Bool, 
+        /**
+         * Its `spiral.agent.state` attribute exactly as published.
+         */agentState: String?, 
+        /**
+         * LiveKit says it speaks now: read by listening, not by
+         * `spiral_call_agents`.
+         */isSpeaking: Bool) {
+        self.identity = identity
+        self.isLivekitAgent = isLivekitAgent
+        self.agentState = agentState
+        self.isSpeaking = isSpeaking
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallParticipant: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallParticipant: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallParticipant {
+        return
+            try SpiralCallParticipant(
+                identity: FfiConverterString.read(from: &buf), 
+                isLivekitAgent: FfiConverterBool.read(from: &buf), 
+                agentState: FfiConverterOptionString.read(from: &buf), 
+                isSpeaking: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallParticipant, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.identity, into: &buf)
+        FfiConverterBool.write(value.isLivekitAgent, into: &buf)
+        FfiConverterOptionString.write(value.agentState, into: &buf)
+        FfiConverterBool.write(value.isSpeaking, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallParticipant_lift(_ buf: RustBuffer) throws -> SpiralCallParticipant {
+    return try FfiConverterTypeSpiralCallParticipant.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallParticipant_lower(_ value: SpiralCallParticipant) -> RustBuffer {
+    return FfiConverterTypeSpiralCallParticipant.lower(value)
+}
+
+
+/**
+ * One look's answer.
+ */
+public struct SpiralCallPartyFold: Equatable, Hashable {
+    public var memory: SpiralCallPartyMemory
+    /**
+     * The agents the call is with; empty in one with people. It may change
+     * until the chat's members and my list are read, and not once it is
+     * answered after that.
+     */
+    public var agents: [String]
+    /**
+     * The call is with my own assistant, and no other agent is in the chat.
+     */
+    public var areOwn: Bool
+    /**
+     * Somebody it is with is here.
+     */
+    public var isHere: Bool
+    /**
+     * Somebody it is with is here, or somebody else who keeps it open: a
+     * person who joined a call with assistants, one who is waited for, or
+     * one with only a silent connection. The wait of who joined a call and
+     * found nobody pauses meanwhile. No reason to hear or to show anybody.
+     */
+    public var mayBeHere: Bool
+    /**
+     * Somebody it is with has answered it, once and for good: the ring ends,
+     * and `spiral_call_agent_shown` takes it.
+     */
+    public var isAnswered: Bool
+    /**
+     * It was answered, somebody it is with was here, and nobody is any more:
+     * the call ends. Never while it rings.
+     */
+    public var isOver: Bool
+    /**
+     * When a call that nobody is in any more is over, if nobody is back: look
+     * again then. None while somebody is here.
+     */
+    public var overAtMs: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(memory: SpiralCallPartyMemory, 
+        /**
+         * The agents the call is with; empty in one with people. It may change
+         * until the chat's members and my list are read, and not once it is
+         * answered after that.
+         */agents: [String], 
+        /**
+         * The call is with my own assistant, and no other agent is in the chat.
+         */areOwn: Bool, 
+        /**
+         * Somebody it is with is here.
+         */isHere: Bool, 
+        /**
+         * Somebody it is with is here, or somebody else who keeps it open: a
+         * person who joined a call with assistants, one who is waited for, or
+         * one with only a silent connection. The wait of who joined a call and
+         * found nobody pauses meanwhile. No reason to hear or to show anybody.
+         */mayBeHere: Bool, 
+        /**
+         * Somebody it is with has answered it, once and for good: the ring ends,
+         * and `spiral_call_agent_shown` takes it.
+         */isAnswered: Bool, 
+        /**
+         * It was answered, somebody it is with was here, and nobody is any more:
+         * the call ends. Never while it rings.
+         */isOver: Bool, 
+        /**
+         * When a call that nobody is in any more is over, if nobody is back: look
+         * again then. None while somebody is here.
+         */overAtMs: UInt64?) {
+        self.memory = memory
+        self.agents = agents
+        self.areOwn = areOwn
+        self.isHere = isHere
+        self.mayBeHere = mayBeHere
+        self.isAnswered = isAnswered
+        self.isOver = isOver
+        self.overAtMs = overAtMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallPartyFold: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallPartyFold: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallPartyFold {
+        return
+            try SpiralCallPartyFold(
+                memory: FfiConverterTypeSpiralCallPartyMemory.read(from: &buf), 
+                agents: FfiConverterSequenceString.read(from: &buf), 
+                areOwn: FfiConverterBool.read(from: &buf), 
+                isHere: FfiConverterBool.read(from: &buf), 
+                mayBeHere: FfiConverterBool.read(from: &buf), 
+                isAnswered: FfiConverterBool.read(from: &buf), 
+                isOver: FfiConverterBool.read(from: &buf), 
+                overAtMs: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallPartyFold, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralCallPartyMemory.write(value.memory, into: &buf)
+        FfiConverterSequenceString.write(value.agents, into: &buf)
+        FfiConverterBool.write(value.areOwn, into: &buf)
+        FfiConverterBool.write(value.isHere, into: &buf)
+        FfiConverterBool.write(value.mayBeHere, into: &buf)
+        FfiConverterBool.write(value.isAnswered, into: &buf)
+        FfiConverterBool.write(value.isOver, into: &buf)
+        FfiConverterOptionUInt64.write(value.overAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallPartyFold_lift(_ buf: RustBuffer) throws -> SpiralCallPartyFold {
+    return try FfiConverterTypeSpiralCallPartyFold.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallPartyFold_lower(_ value: SpiralCallPartyFold) -> RustBuffer {
+    return FfiConverterTypeSpiralCallPartyFold.lower(value)
+}
+
+
+/**
+ * What a look at whom the call is with reads.
+ */
+public struct SpiralCallPartyInputs: Equatable, Hashable {
+    public var ownUserId: String
+    /**
+     * The call was there before me: I answered its ring, or joined it.
+     */
+    public var isJoined: Bool
+    /**
+     * The chat, for a call with assistants alone; none for one with people.
+     */
+    public var chat: SpiralAssistantChat?
+    /**
+     * The platform's list of my agents.
+     */
+    public var ownAgents: SpiralOwnAgents
+    /**
+     * Who is on the SFU, but for me.
+     */
+    public var connections: [SpiralCallConnection]
+    /**
+     * `SpiralCallRosterFold.is_keeping_the_missing` of the same look.
+     */
+    public var isKeepingTheMissing: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(ownUserId: String, 
+        /**
+         * The call was there before me: I answered its ring, or joined it.
+         */isJoined: Bool, 
+        /**
+         * The chat, for a call with assistants alone; none for one with people.
+         */chat: SpiralAssistantChat?, 
+        /**
+         * The platform's list of my agents.
+         */ownAgents: SpiralOwnAgents, 
+        /**
+         * Who is on the SFU, but for me.
+         */connections: [SpiralCallConnection], 
+        /**
+         * `SpiralCallRosterFold.is_keeping_the_missing` of the same look.
+         */isKeepingTheMissing: Bool) {
+        self.ownUserId = ownUserId
+        self.isJoined = isJoined
+        self.chat = chat
+        self.ownAgents = ownAgents
+        self.connections = connections
+        self.isKeepingTheMissing = isKeepingTheMissing
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallPartyInputs: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallPartyInputs: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallPartyInputs {
+        return
+            try SpiralCallPartyInputs(
+                ownUserId: FfiConverterString.read(from: &buf), 
+                isJoined: FfiConverterBool.read(from: &buf), 
+                chat: FfiConverterOptionTypeSpiralAssistantChat.read(from: &buf), 
+                ownAgents: FfiConverterTypeSpiralOwnAgents.read(from: &buf), 
+                connections: FfiConverterSequenceTypeSpiralCallConnection.read(from: &buf), 
+                isKeepingTheMissing: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallPartyInputs, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.ownUserId, into: &buf)
+        FfiConverterBool.write(value.isJoined, into: &buf)
+        FfiConverterOptionTypeSpiralAssistantChat.write(value.chat, into: &buf)
+        FfiConverterTypeSpiralOwnAgents.write(value.ownAgents, into: &buf)
+        FfiConverterSequenceTypeSpiralCallConnection.write(value.connections, into: &buf)
+        FfiConverterBool.write(value.isKeepingTheMissing, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallPartyInputs_lift(_ buf: RustBuffer) throws -> SpiralCallPartyInputs {
+    return try FfiConverterTypeSpiralCallPartyInputs.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallPartyInputs_lower(_ value: SpiralCallPartyInputs) -> RustBuffer {
+    return FfiConverterTypeSpiralCallPartyInputs.lower(value)
+}
+
+
+/**
+ * What is remembered, for one call; a default record is fresh. Nobody's to
+ * read.
+ */
+public struct SpiralCallPartyMemory: Equatable, Hashable {
+    public var agents: [String]
+    public var areOwn: Bool
+    public var isSettled: Bool
+    public var seenAgents: [String]
+    public var hasSeenAPerson: Bool
+    public var people: [SpiralCallSeenPerson]
+    public var isAnswered: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(agents: [String], areOwn: Bool, isSettled: Bool, seenAgents: [String], hasSeenAPerson: Bool, people: [SpiralCallSeenPerson], isAnswered: Bool) {
+        self.agents = agents
+        self.areOwn = areOwn
+        self.isSettled = isSettled
+        self.seenAgents = seenAgents
+        self.hasSeenAPerson = hasSeenAPerson
+        self.people = people
+        self.isAnswered = isAnswered
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallPartyMemory: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallPartyMemory: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallPartyMemory {
+        return
+            try SpiralCallPartyMemory(
+                agents: FfiConverterSequenceString.read(from: &buf), 
+                areOwn: FfiConverterBool.read(from: &buf), 
+                isSettled: FfiConverterBool.read(from: &buf), 
+                seenAgents: FfiConverterSequenceString.read(from: &buf), 
+                hasSeenAPerson: FfiConverterBool.read(from: &buf), 
+                people: FfiConverterSequenceTypeSpiralCallSeenPerson.read(from: &buf), 
+                isAnswered: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallPartyMemory, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.agents, into: &buf)
+        FfiConverterBool.write(value.areOwn, into: &buf)
+        FfiConverterBool.write(value.isSettled, into: &buf)
+        FfiConverterSequenceString.write(value.seenAgents, into: &buf)
+        FfiConverterBool.write(value.hasSeenAPerson, into: &buf)
+        FfiConverterSequenceTypeSpiralCallSeenPerson.write(value.people, into: &buf)
+        FfiConverterBool.write(value.isAnswered, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallPartyMemory_lift(_ buf: RustBuffer) throws -> SpiralCallPartyMemory {
+    return try FfiConverterTypeSpiralCallPartyMemory.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallPartyMemory_lower(_ value: SpiralCallPartyMemory) -> RustBuffer {
+    return FfiConverterTypeSpiralCallPartyMemory.lower(value)
+}
+
+
+/**
+ * A call to ask about: [`SpiralCallHistory::deleted_among`].
+ */
+public struct SpiralCallQuery: Equatable, Hashable {
+    public var callId: String
+    /**
+     * When it rang, if the app kept it: a call deleted long ago, or one this
+     * device no longer holds, is only found with it.
+     */
+    public var rangTsMillis: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(callId: String, 
+        /**
+         * When it rang, if the app kept it: a call deleted long ago, or one this
+         * device no longer holds, is only found with it.
+         */rangTsMillis: UInt64?) {
+        self.callId = callId
+        self.rangTsMillis = rangTsMillis
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallQuery: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallQuery: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallQuery {
+        return
+            try SpiralCallQuery(
+                callId: FfiConverterString.read(from: &buf), 
+                rangTsMillis: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallQuery, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.callId, into: &buf)
+        FfiConverterOptionUInt64.write(value.rangTsMillis, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallQuery_lift(_ buf: RustBuffer) throws -> SpiralCallQuery {
+    return try FfiConverterTypeSpiralCallQuery.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallQuery_lower(_ value: SpiralCallQuery) -> RustBuffer {
+    return FfiConverterTypeSpiralCallQuery.lower(value)
+}
+
+
+/**
+ * A call of the history.
+ */
+public struct SpiralCallRecord: Equatable, Hashable {
+    /**
+     * The call's ID, the same on every device: its ring's event ID.
+     */
+    public var callId: String
+    public var roomId: String
+    /**
+     * When it rang, the server's time.
+     */
+    public var rangTsMillis: UInt64
+    /**
+     * What it amounts to, with its kind, direction, length and whether it
+     * counts as missed: the same answer as the chat's tile and the room list.
+     */
+    public var call: SpiralCall
+    public var callerUserId: String
+    /**
+     * The room is a direct chat, as it is now: show `peer_user_id`, or with
+     * none, as in a chat with oneself, the room.
+     */
+    public var isDm: Bool
+    /**
+     * A direct chat's other member, a person or an assistant. None in a
+     * group.
+     */
+    public var peerUserId: String?
+    /**
+     * The direct chat is with an assistant of the own user's server.
+     */
+    public var isAssistantCall: Bool
+    /**
+     * Who was seen joining, the own user included, assistants not.
+     */
+    public var participantUserIds: [String]
+    /**
+     * The assistants seen joining: with any, one took part.
+     */
+    public var assistantUserIds: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The call's ID, the same on every device: its ring's event ID.
+         */callId: String, roomId: String, 
+        /**
+         * When it rang, the server's time.
+         */rangTsMillis: UInt64, 
+        /**
+         * What it amounts to, with its kind, direction, length and whether it
+         * counts as missed: the same answer as the chat's tile and the room list.
+         */call: SpiralCall, callerUserId: String, 
+        /**
+         * The room is a direct chat, as it is now: show `peer_user_id`, or with
+         * none, as in a chat with oneself, the room.
+         */isDm: Bool, 
+        /**
+         * A direct chat's other member, a person or an assistant. None in a
+         * group.
+         */peerUserId: String?, 
+        /**
+         * The direct chat is with an assistant of the own user's server.
+         */isAssistantCall: Bool, 
+        /**
+         * Who was seen joining, the own user included, assistants not.
+         */participantUserIds: [String], 
+        /**
+         * The assistants seen joining: with any, one took part.
+         */assistantUserIds: [String]) {
+        self.callId = callId
+        self.roomId = roomId
+        self.rangTsMillis = rangTsMillis
+        self.call = call
+        self.callerUserId = callerUserId
+        self.isDm = isDm
+        self.peerUserId = peerUserId
+        self.isAssistantCall = isAssistantCall
+        self.participantUserIds = participantUserIds
+        self.assistantUserIds = assistantUserIds
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallRecord: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallRecord: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallRecord {
+        return
+            try SpiralCallRecord(
+                callId: FfiConverterString.read(from: &buf), 
+                roomId: FfiConverterString.read(from: &buf), 
+                rangTsMillis: FfiConverterUInt64.read(from: &buf), 
+                call: FfiConverterTypeSpiralCall.read(from: &buf), 
+                callerUserId: FfiConverterString.read(from: &buf), 
+                isDm: FfiConverterBool.read(from: &buf), 
+                peerUserId: FfiConverterOptionString.read(from: &buf), 
+                isAssistantCall: FfiConverterBool.read(from: &buf), 
+                participantUserIds: FfiConverterSequenceString.read(from: &buf), 
+                assistantUserIds: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallRecord, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.callId, into: &buf)
+        FfiConverterString.write(value.roomId, into: &buf)
+        FfiConverterUInt64.write(value.rangTsMillis, into: &buf)
+        FfiConverterTypeSpiralCall.write(value.call, into: &buf)
+        FfiConverterString.write(value.callerUserId, into: &buf)
+        FfiConverterBool.write(value.isDm, into: &buf)
+        FfiConverterOptionString.write(value.peerUserId, into: &buf)
+        FfiConverterBool.write(value.isAssistantCall, into: &buf)
+        FfiConverterSequenceString.write(value.participantUserIds, into: &buf)
+        FfiConverterSequenceString.write(value.assistantUserIds, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallRecord_lift(_ buf: RustBuffer) throws -> SpiralCallRecord {
+    return try FfiConverterTypeSpiralCallRecord.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallRecord_lower(_ value: SpiralCallRecord) -> RustBuffer {
+    return FfiConverterTypeSpiralCallRecord.lower(value)
+}
+
+
+/**
+ * Who is effectively in the call: `spiral_call_roster`'s answer, which
+ * everything the call shows is read from. Pass it on whole. A document in it
+ * may be of an agent the transport lost for a moment, so nothing about audio
+ * takes it for a live one.
+ */
+public struct SpiralCallRoster: Equatable, Hashable {
+    /**
+     * The link as the call has it: `Connecting` only before it was first up.
+     */
+    public var link: SpiralCallLink
+    /**
+     * The call's agents, sorted.
+     */
+    public var agents: [String]
+    public var documents: [SpiralCallAgentDocument]
+    /**
+     * Everyone with a membership, sorted: me and the agents too, whom the
+     * rules about people leave out.
+     */
+    public var speakers: [String]
+    /**
+     * The languages the others publish; not for my own.
+     */
+    public var languages: [String: String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The link as the call has it: `Connecting` only before it was first up.
+         */link: SpiralCallLink, 
+        /**
+         * The call's agents, sorted.
+         */agents: [String], documents: [SpiralCallAgentDocument], 
+        /**
+         * Everyone with a membership, sorted: me and the agents too, whom the
+         * rules about people leave out.
+         */speakers: [String], 
+        /**
+         * The languages the others publish; not for my own.
+         */languages: [String: String]) {
+        self.link = link
+        self.agents = agents
+        self.documents = documents
+        self.speakers = speakers
+        self.languages = languages
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallRoster: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallRoster: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallRoster {
+        return
+            try SpiralCallRoster(
+                link: FfiConverterTypeSpiralCallLink.read(from: &buf), 
+                agents: FfiConverterSequenceString.read(from: &buf), 
+                documents: FfiConverterSequenceTypeSpiralCallAgentDocument.read(from: &buf), 
+                speakers: FfiConverterSequenceString.read(from: &buf), 
+                languages: FfiConverterDictionaryStringString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallRoster, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralCallLink.write(value.link, into: &buf)
+        FfiConverterSequenceString.write(value.agents, into: &buf)
+        FfiConverterSequenceTypeSpiralCallAgentDocument.write(value.documents, into: &buf)
+        FfiConverterSequenceString.write(value.speakers, into: &buf)
+        FfiConverterDictionaryStringString.write(value.languages, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallRoster_lift(_ buf: RustBuffer) throws -> SpiralCallRoster {
+    return try FfiConverterTypeSpiralCallRoster.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallRoster_lower(_ value: SpiralCallRoster) -> RustBuffer {
+    return FfiConverterTypeSpiralCallRoster.lower(value)
+}
+
+
+/**
+ * One look's answer.
+ */
+public struct SpiralCallRosterFold: Equatable, Hashable {
+    public var memory: SpiralCallRosterMemory
+    public var roster: SpiralCallRoster
+    /**
+     * When the agents still missing after a reconnect go; none when nobody is
+     * missing.
+     */
+    public var nextLookAtMs: UInt64?
+    /**
+     * Whoever a lost link hid counts as here still: while it is down, and 3 s
+     * after. The roster keeps the agents by itself. A person known by their
+     * media alone, their membership not synced yet, is in no roster: while
+     * this holds, that they aren't seen says nothing, and a call of two
+     * isn't over by it. Who had a membership is gone once that ends,
+     * whatever this says.
+     */
+    public var isKeepingTheMissing: Bool
+    /**
+     * When that ends: look then too, if a call's end waits for it. None while
+     * the link is down, or when it is over.
+     */
+    public var keepsTheMissingUntilMs: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(memory: SpiralCallRosterMemory, roster: SpiralCallRoster, 
+        /**
+         * When the agents still missing after a reconnect go; none when nobody is
+         * missing.
+         */nextLookAtMs: UInt64?, 
+        /**
+         * Whoever a lost link hid counts as here still: while it is down, and 3 s
+         * after. The roster keeps the agents by itself. A person known by their
+         * media alone, their membership not synced yet, is in no roster: while
+         * this holds, that they aren't seen says nothing, and a call of two
+         * isn't over by it. Who had a membership is gone once that ends,
+         * whatever this says.
+         */isKeepingTheMissing: Bool, 
+        /**
+         * When that ends: look then too, if a call's end waits for it. None while
+         * the link is down, or when it is over.
+         */keepsTheMissingUntilMs: UInt64?) {
+        self.memory = memory
+        self.roster = roster
+        self.nextLookAtMs = nextLookAtMs
+        self.isKeepingTheMissing = isKeepingTheMissing
+        self.keepsTheMissingUntilMs = keepsTheMissingUntilMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallRosterFold: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallRosterFold: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallRosterFold {
+        return
+            try SpiralCallRosterFold(
+                memory: FfiConverterTypeSpiralCallRosterMemory.read(from: &buf), 
+                roster: FfiConverterTypeSpiralCallRoster.read(from: &buf), 
+                nextLookAtMs: FfiConverterOptionUInt64.read(from: &buf), 
+                isKeepingTheMissing: FfiConverterBool.read(from: &buf), 
+                keepsTheMissingUntilMs: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallRosterFold, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralCallRosterMemory.write(value.memory, into: &buf)
+        FfiConverterTypeSpiralCallRoster.write(value.roster, into: &buf)
+        FfiConverterOptionUInt64.write(value.nextLookAtMs, into: &buf)
+        FfiConverterBool.write(value.isKeepingTheMissing, into: &buf)
+        FfiConverterOptionUInt64.write(value.keepsTheMissingUntilMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallRosterFold_lift(_ buf: RustBuffer) throws -> SpiralCallRosterFold {
+    return try FfiConverterTypeSpiralCallRosterFold.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallRosterFold_lower(_ value: SpiralCallRosterFold) -> RustBuffer {
+    return FfiConverterTypeSpiralCallRosterFold.lower(value)
+}
+
+
+/**
+ * What one look at the call reads, as it is now.
+ */
+public struct SpiralCallRosterInputs: Equatable, Hashable {
+    public var ownUserId: String
+    public var link: SpiralCallLink
+    /**
+     * The call's memberships, as MatrixRTC has them, link or no link.
+     */
+    public var memberships: [MatrixRtcMembership]
+    /**
+     * The participants on the SFU, without those whose membership ended.
+     */
+    public var participants: [SpiralCallParticipant]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(ownUserId: String, link: SpiralCallLink, 
+        /**
+         * The call's memberships, as MatrixRTC has them, link or no link.
+         */memberships: [MatrixRtcMembership], 
+        /**
+         * The participants on the SFU, without those whose membership ended.
+         */participants: [SpiralCallParticipant]) {
+        self.ownUserId = ownUserId
+        self.link = link
+        self.memberships = memberships
+        self.participants = participants
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallRosterInputs: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallRosterInputs: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallRosterInputs {
+        return
+            try SpiralCallRosterInputs(
+                ownUserId: FfiConverterString.read(from: &buf), 
+                link: FfiConverterTypeSpiralCallLink.read(from: &buf), 
+                memberships: FfiConverterSequenceTypeMatrixRtcMembership.read(from: &buf), 
+                participants: FfiConverterSequenceTypeSpiralCallParticipant.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallRosterInputs, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.ownUserId, into: &buf)
+        FfiConverterTypeSpiralCallLink.write(value.link, into: &buf)
+        FfiConverterSequenceTypeMatrixRtcMembership.write(value.memberships, into: &buf)
+        FfiConverterSequenceTypeSpiralCallParticipant.write(value.participants, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallRosterInputs_lift(_ buf: RustBuffer) throws -> SpiralCallRosterInputs {
+    return try FfiConverterTypeSpiralCallRosterInputs.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallRosterInputs_lower(_ value: SpiralCallRosterInputs) -> RustBuffer {
+    return FfiConverterTypeSpiralCallRosterInputs.lower(value)
+}
+
+
+/**
+ * What the roster remembers, to give back as it is; zero, empty, `Connecting`
+ * and none are fresh, for every new call. Not for reading: `SpiralCallRoster`
+ * is the answer.
+ */
+public struct SpiralCallRosterMemory: Equatable, Hashable {
+    public var nowMs: UInt64
+    public var agents: [SpiralCallKnownAgent]
+    public var link: SpiralCallLink
+    public var keptUntilMs: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(nowMs: UInt64, agents: [SpiralCallKnownAgent], link: SpiralCallLink, keptUntilMs: UInt64?) {
+        self.nowMs = nowMs
+        self.agents = agents
+        self.link = link
+        self.keptUntilMs = keptUntilMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallRosterMemory: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallRosterMemory: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallRosterMemory {
+        return
+            try SpiralCallRosterMemory(
+                nowMs: FfiConverterUInt64.read(from: &buf), 
+                agents: FfiConverterSequenceTypeSpiralCallKnownAgent.read(from: &buf), 
+                link: FfiConverterTypeSpiralCallLink.read(from: &buf), 
+                keptUntilMs: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallRosterMemory, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.nowMs, into: &buf)
+        FfiConverterSequenceTypeSpiralCallKnownAgent.write(value.agents, into: &buf)
+        FfiConverterTypeSpiralCallLink.write(value.link, into: &buf)
+        FfiConverterOptionUInt64.write(value.keptUntilMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallRosterMemory_lift(_ buf: RustBuffer) throws -> SpiralCallRosterMemory {
+    return try FfiConverterTypeSpiralCallRosterMemory.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallRosterMemory_lower(_ value: SpiralCallRosterMemory) -> RustBuffer {
+    return FfiConverterTypeSpiralCallRosterMemory.lower(value)
+}
+
+
+/**
+ * One row: a call, or neighbouring calls of one room, all missed or all not.
+ */
+public struct SpiralCallRow: Equatable, Hashable {
+    /**
+     * The row's own ID, for the list's identity: its oldest call's, so it
+     * stays when a newer call joins the row. Older calls fetched from the
+     * server may change it.
+     */
+    public var rowId: String
+    /**
+     * The name to show: in a direct chat the other member's, also after they
+     * left it, else the chat's, by who was in it if nobody else is. None when
+     * none is known: show the ID. One that is read later comes as an update.
+     */
+    public var name: String?
+    /**
+     * The newest first; never empty. The row shows the first, and how many
+     * there are, «(3)».
+     */
+    public var calls: [SpiralCallRecord]
+    public var tap: SpiralCallTap
+    /**
+     * False while the row's call rings or runs. Else the row is deleted with
+     * the IDs of the calls it was drawn with ([`SpiralCallHistory::delete`]).
+     */
+    public var canDelete: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The row's own ID, for the list's identity: its oldest call's, so it
+         * stays when a newer call joins the row. Older calls fetched from the
+         * server may change it.
+         */rowId: String, 
+        /**
+         * The name to show: in a direct chat the other member's, also after they
+         * left it, else the chat's, by who was in it if nobody else is. None when
+         * none is known: show the ID. One that is read later comes as an update.
+         */name: String?, 
+        /**
+         * The newest first; never empty. The row shows the first, and how many
+         * there are, «(3)».
+         */calls: [SpiralCallRecord], tap: SpiralCallTap, 
+        /**
+         * False while the row's call rings or runs. Else the row is deleted with
+         * the IDs of the calls it was drawn with ([`SpiralCallHistory::delete`]).
+         */canDelete: Bool) {
+        self.rowId = rowId
+        self.name = name
+        self.calls = calls
+        self.tap = tap
+        self.canDelete = canDelete
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallRow: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallRow: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallRow {
+        return
+            try SpiralCallRow(
+                rowId: FfiConverterString.read(from: &buf), 
+                name: FfiConverterOptionString.read(from: &buf), 
+                calls: FfiConverterSequenceTypeSpiralCallRecord.read(from: &buf), 
+                tap: FfiConverterTypeSpiralCallTap.read(from: &buf), 
+                canDelete: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallRow, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.rowId, into: &buf)
+        FfiConverterOptionString.write(value.name, into: &buf)
+        FfiConverterSequenceTypeSpiralCallRecord.write(value.calls, into: &buf)
+        FfiConverterTypeSpiralCallTap.write(value.tap, into: &buf)
+        FfiConverterBool.write(value.canDelete, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallRow_lift(_ buf: RustBuffer) throws -> SpiralCallRow {
+    return try FfiConverterTypeSpiralCallRow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallRow_lower(_ value: SpiralCallRow) -> RustBuffer {
+    return FfiConverterTypeSpiralCallRow.lower(value)
+}
+
+
+/**
+ * A person who was in the call as a member: of `SpiralCallPartyMemory`.
+ */
+public struct SpiralCallSeenPerson: Equatable, Hashable {
+    public var userId: String
+    public var wasLetIn: Bool
+    public var goneSinceMs: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(userId: String, wasLetIn: Bool, goneSinceMs: UInt64?) {
+        self.userId = userId
+        self.wasLetIn = wasLetIn
+        self.goneSinceMs = goneSinceMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallSeenPerson: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallSeenPerson: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallSeenPerson {
+        return
+            try SpiralCallSeenPerson(
+                userId: FfiConverterString.read(from: &buf), 
+                wasLetIn: FfiConverterBool.read(from: &buf), 
+                goneSinceMs: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallSeenPerson, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.userId, into: &buf)
+        FfiConverterBool.write(value.wasLetIn, into: &buf)
+        FfiConverterOptionUInt64.write(value.goneSinceMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallSeenPerson_lift(_ buf: RustBuffer) throws -> SpiralCallSeenPerson {
+    return try FfiConverterTypeSpiralCallSeenPerson.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallSeenPerson_lower(_ value: SpiralCallSeenPerson) -> RustBuffer {
+    return FfiConverterTypeSpiralCallSeenPerson.lower(value)
+}
+
+
+/**
+ * The gain of one remote audio track, by its publication's SID: 1 for what
+ * plays in full (a lane, shared-screen audio, an original nobody ducks), 0.15
+ * for a ducked speaker's microphone, 0 for a track this device doesn't play
+ * (refused as unencrypted, another language's lane, one's own lane, one its
+ * publisher's document doesn't list).
+ *
+ * The app writes exactly this gain, and writes it again for every new track
+ * object, whatever it wrote for the last one of that SID or receiver: LiveKit
+ * can hand a new track the receiver of an earlier one, with the volume it was
+ * left at. A track newer than the last look has no gain yet: look again
+ * first. Which tracks are subscribed and played doesn't change:
+ * `spiral_call_audio_track` says.
+ */
+public struct SpiralCallTrackGain: Equatable, Hashable {
+    public var sid: String
+    public var gain: Float
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(sid: String, gain: Float) {
+        self.sid = sid
+        self.gain = gain
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallTrackGain: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallTrackGain: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallTrackGain {
+        return
+            try SpiralCallTrackGain(
+                sid: FfiConverterString.read(from: &buf), 
+                gain: FfiConverterFloat.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallTrackGain, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.sid, into: &buf)
+        FfiConverterFloat.write(value.gain, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTrackGain_lift(_ buf: RustBuffer) throws -> SpiralCallTrackGain {
+    return try FfiConverterTypeSpiralCallTrackGain.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTrackGain_lower(_ value: SpiralCallTrackGain) -> RustBuffer {
+    return FfiConverterTypeSpiralCallTrackGain.lower(value)
+}
+
+
+/**
+ * What a track's name says.
+ */
+public struct SpiralCallTrackName: Equatable, Hashable {
+    /**
+     * `lt:` or `ltd:`.
+     */
+    public var isTranslation: Bool
+    /**
+     * `ltd:`: never played.
+     */
+    public var isReserved: Bool
+    /**
+     * `lt:` only, up to the next `:`, when not empty.
+     */
+    public var language: String?
+    /**
+     * `lt:` only, after that `:`, when not empty.
+     */
+    public var speaker: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * `lt:` or `ltd:`.
+         */isTranslation: Bool, 
+        /**
+         * `ltd:`: never played.
+         */isReserved: Bool, 
+        /**
+         * `lt:` only, up to the next `:`, when not empty.
+         */language: String?, 
+        /**
+         * `lt:` only, after that `:`, when not empty.
+         */speaker: String?) {
+        self.isTranslation = isTranslation
+        self.isReserved = isReserved
+        self.language = language
+        self.speaker = speaker
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallTrackName: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallTrackName: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallTrackName {
+        return
+            try SpiralCallTrackName(
+                isTranslation: FfiConverterBool.read(from: &buf), 
+                isReserved: FfiConverterBool.read(from: &buf), 
+                language: FfiConverterOptionString.read(from: &buf), 
+                speaker: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallTrackName, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.isTranslation, into: &buf)
+        FfiConverterBool.write(value.isReserved, into: &buf)
+        FfiConverterOptionString.write(value.language, into: &buf)
+        FfiConverterOptionString.write(value.speaker, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTrackName_lift(_ buf: RustBuffer) throws -> SpiralCallTrackName {
+    return try FfiConverterTypeSpiralCallTrackName.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTrackName_lower(_ value: SpiralCallTrackName) -> RustBuffer {
+    return FfiConverterTypeSpiralCallTrackName.lower(value)
+}
+
+
+/**
+ * One lane of the call, with its producer.
+ */
+public struct SpiralCallTranslationLane: Equatable, Hashable {
+    public var speaker: String
+    public var language: String
+    public var producer: String
+    public var owner: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(speaker: String, language: String, producer: String, owner: String?) {
+        self.speaker = speaker
+        self.language = language
+        self.producer = producer
+        self.owner = owner
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallTranslationLane: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallTranslationLane: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallTranslationLane {
+        return
+            try SpiralCallTranslationLane(
+                speaker: FfiConverterString.read(from: &buf), 
+                language: FfiConverterString.read(from: &buf), 
+                producer: FfiConverterString.read(from: &buf), 
+                owner: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallTranslationLane, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.speaker, into: &buf)
+        FfiConverterString.write(value.language, into: &buf)
+        FfiConverterString.write(value.producer, into: &buf)
+        FfiConverterOptionString.write(value.owner, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTranslationLane_lift(_ buf: RustBuffer) throws -> SpiralCallTranslationLane {
+    return try FfiConverterTypeSpiralCallTranslationLane.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTranslationLane_lower(_ value: SpiralCallTranslationLane) -> RustBuffer {
+    return FfiConverterTypeSpiralCallTranslationLane.lower(value)
+}
+
+
+/**
  * The chat's call translation (`NativeCallTranslationTool`).
  */
 public struct SpiralCallTranslationTool: Equatable, Hashable {
@@ -35904,6 +44605,13 @@ public struct SpiralCallTranslationTool: Equatable, Hashable {
      * speakers only, which only turns off. Ignored in what is wanted.
      */
     public var isEditable: Bool
+    /**
+     * Why no assistant of theirs translates here, as far as the room says:
+     * `NoAssistant` or none, and none while it is off. The other reasons come
+     * with a store, and are the app's to show until the next one. Ignored in
+     * what is wanted.
+     */
+    public var blocked: SpiralCallTranslationBlock?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -35911,13 +44619,20 @@ public struct SpiralCallTranslationTool: Equatable, Hashable {
         /**
          * Whether the screen may change the armed tool: not one set for some
          * speakers only, which only turns off. Ignored in what is wanted.
-         */isEditable: Bool) {
+         */isEditable: Bool, 
+        /**
+         * Why no assistant of theirs translates here, as far as the room says:
+         * `NoAssistant` or none, and none while it is off. The other reasons come
+         * with a store, and are the app's to show until the next one. Ignored in
+         * what is wanted.
+         */blocked: SpiralCallTranslationBlock?) {
         self.isEnabled = isEnabled
         self.language = language
         self.translatesIfNobodyDoes = translatesIfNobodyDoes
         self.toolId = toolId
         self.agentId = agentId
         self.isEditable = isEditable
+        self.blocked = blocked
     }
 
     
@@ -35941,7 +44656,8 @@ public struct FfiConverterTypeSpiralCallTranslationTool: FfiConverterRustBuffer 
                 translatesIfNobodyDoes: FfiConverterBool.read(from: &buf), 
                 toolId: FfiConverterOptionString.read(from: &buf), 
                 agentId: FfiConverterOptionString.read(from: &buf), 
-                isEditable: FfiConverterBool.read(from: &buf)
+                isEditable: FfiConverterBool.read(from: &buf), 
+                blocked: FfiConverterOptionTypeSpiralCallTranslationBlock.read(from: &buf)
         )
     }
 
@@ -35952,6 +44668,7 @@ public struct FfiConverterTypeSpiralCallTranslationTool: FfiConverterRustBuffer 
         FfiConverterOptionString.write(value.toolId, into: &buf)
         FfiConverterOptionString.write(value.agentId, into: &buf)
         FfiConverterBool.write(value.isEditable, into: &buf)
+        FfiConverterOptionTypeSpiralCallTranslationBlock.write(value.blocked, into: &buf)
     }
 }
 
@@ -35968,6 +44685,88 @@ public func FfiConverterTypeSpiralCallTranslationTool_lift(_ buf: RustBuffer) th
 #endif
 public func FfiConverterTypeSpiralCallTranslationTool_lower(_ value: SpiralCallTranslationTool) -> RustBuffer {
     return FfiConverterTypeSpiralCallTranslationTool.lower(value)
+}
+
+
+/**
+ * One coverage's speech count since a lane of theirs last aired, for the
+ * unaired release.
+ */
+public struct SpiralCallUnairedCoverage: Equatable, Hashable {
+    public var speaker: String
+    public var language: String
+    public var spokenMs: UInt64
+    public var speakingSinceMs: UInt64?
+    public var lastSpokeAtMs: UInt64?
+    public var airedMs: UInt64
+    public var airingSinceMs: UInt64?
+    public var isReleased: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(speaker: String, language: String, spokenMs: UInt64, speakingSinceMs: UInt64?, lastSpokeAtMs: UInt64?, airedMs: UInt64, airingSinceMs: UInt64?, isReleased: Bool) {
+        self.speaker = speaker
+        self.language = language
+        self.spokenMs = spokenMs
+        self.speakingSinceMs = speakingSinceMs
+        self.lastSpokeAtMs = lastSpokeAtMs
+        self.airedMs = airedMs
+        self.airingSinceMs = airingSinceMs
+        self.isReleased = isReleased
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralCallUnairedCoverage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallUnairedCoverage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallUnairedCoverage {
+        return
+            try SpiralCallUnairedCoverage(
+                speaker: FfiConverterString.read(from: &buf), 
+                language: FfiConverterString.read(from: &buf), 
+                spokenMs: FfiConverterUInt64.read(from: &buf), 
+                speakingSinceMs: FfiConverterOptionUInt64.read(from: &buf), 
+                lastSpokeAtMs: FfiConverterOptionUInt64.read(from: &buf), 
+                airedMs: FfiConverterUInt64.read(from: &buf), 
+                airingSinceMs: FfiConverterOptionUInt64.read(from: &buf), 
+                isReleased: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralCallUnairedCoverage, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.speaker, into: &buf)
+        FfiConverterString.write(value.language, into: &buf)
+        FfiConverterUInt64.write(value.spokenMs, into: &buf)
+        FfiConverterOptionUInt64.write(value.speakingSinceMs, into: &buf)
+        FfiConverterOptionUInt64.write(value.lastSpokeAtMs, into: &buf)
+        FfiConverterUInt64.write(value.airedMs, into: &buf)
+        FfiConverterOptionUInt64.write(value.airingSinceMs, into: &buf)
+        FfiConverterBool.write(value.isReleased, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallUnairedCoverage_lift(_ buf: RustBuffer) throws -> SpiralCallUnairedCoverage {
+    return try FfiConverterTypeSpiralCallUnairedCoverage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallUnairedCoverage_lower(_ value: SpiralCallUnairedCoverage) -> RustBuffer {
+    return FfiConverterTypeSpiralCallUnairedCoverage.lower(value)
 }
 
 
@@ -36539,6 +45338,226 @@ public func FfiConverterTypeSpiralCounts_lower(_ value: SpiralCounts) -> RustBuf
 
 
 /**
+ * One of the four buttons.
+ */
+public struct SpiralDockButton: Equatable, Hashable {
+    public var job: SpiralAssistantJob
+    public var isOn: Bool
+    public var isEnabled: Bool
+    public var isBusy: Bool
+    public var takesTapsWhileBusy: Bool
+    public var isRefused: Bool
+    /**
+     * Ringed: asked for, not on yet.
+     */
+    public var isPending: Bool
+    public var cover: SpiralRecordingCoverPhase?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(job: SpiralAssistantJob, isOn: Bool, isEnabled: Bool, isBusy: Bool, takesTapsWhileBusy: Bool, isRefused: Bool, 
+        /**
+         * Ringed: asked for, not on yet.
+         */isPending: Bool, cover: SpiralRecordingCoverPhase?) {
+        self.job = job
+        self.isOn = isOn
+        self.isEnabled = isEnabled
+        self.isBusy = isBusy
+        self.takesTapsWhileBusy = takesTapsWhileBusy
+        self.isRefused = isRefused
+        self.isPending = isPending
+        self.cover = cover
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralDockButton: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralDockButton: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralDockButton {
+        return
+            try SpiralDockButton(
+                job: FfiConverterTypeSpiralAssistantJob.read(from: &buf), 
+                isOn: FfiConverterBool.read(from: &buf), 
+                isEnabled: FfiConverterBool.read(from: &buf), 
+                isBusy: FfiConverterBool.read(from: &buf), 
+                takesTapsWhileBusy: FfiConverterBool.read(from: &buf), 
+                isRefused: FfiConverterBool.read(from: &buf), 
+                isPending: FfiConverterBool.read(from: &buf), 
+                cover: FfiConverterOptionTypeSpiralRecordingCoverPhase.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralDockButton, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralAssistantJob.write(value.job, into: &buf)
+        FfiConverterBool.write(value.isOn, into: &buf)
+        FfiConverterBool.write(value.isEnabled, into: &buf)
+        FfiConverterBool.write(value.isBusy, into: &buf)
+        FfiConverterBool.write(value.takesTapsWhileBusy, into: &buf)
+        FfiConverterBool.write(value.isRefused, into: &buf)
+        FfiConverterBool.write(value.isPending, into: &buf)
+        FfiConverterOptionTypeSpiralRecordingCoverPhase.write(value.cover, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralDockButton_lift(_ buf: RustBuffer) throws -> SpiralDockButton {
+    return try FfiConverterTypeSpiralDockButton.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralDockButton_lower(_ value: SpiralDockButton) -> RustBuffer {
+    return FfiConverterTypeSpiralDockButton.lower(value)
+}
+
+
+/**
+ * What the four buttons read.
+ */
+public struct SpiralDockFacts: Equatable, Hashable {
+    public var isTranslating: Bool
+    public var isTakingNotes: Bool
+    public var isRecording: Bool
+    public var isTalking: Bool
+    /**
+     * Its recording stopped in this call.
+     */
+    public var isRecordingStopped: Bool
+    public var busy: [SpiralAssistantJob]
+    /**
+     * The busy writes are switches a newer tap replaces.
+     */
+    public var busyTakesTaps: Bool
+    public var refused: SpiralAssistantJob?
+    public var pending: SpiralAssistantJob?
+    public var block: SpiralTranslationBlock?
+    public var isTranslationSyncing: Bool
+    public var isTalkUnavailable: Bool
+    /**
+     * Someone else's assistant.
+     */
+    public var isReadOnly: Bool
+    /**
+     * The private call: Translation and Talk switch into each other.
+     */
+    public var switchesTalkAndTranslation: Bool
+    public var recordingCover: SpiralRecordingCoverPhase?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(isTranslating: Bool, isTakingNotes: Bool, isRecording: Bool, isTalking: Bool, 
+        /**
+         * Its recording stopped in this call.
+         */isRecordingStopped: Bool, busy: [SpiralAssistantJob], 
+        /**
+         * The busy writes are switches a newer tap replaces.
+         */busyTakesTaps: Bool, refused: SpiralAssistantJob?, pending: SpiralAssistantJob?, block: SpiralTranslationBlock?, isTranslationSyncing: Bool, isTalkUnavailable: Bool, 
+        /**
+         * Someone else's assistant.
+         */isReadOnly: Bool, 
+        /**
+         * The private call: Translation and Talk switch into each other.
+         */switchesTalkAndTranslation: Bool, recordingCover: SpiralRecordingCoverPhase?) {
+        self.isTranslating = isTranslating
+        self.isTakingNotes = isTakingNotes
+        self.isRecording = isRecording
+        self.isTalking = isTalking
+        self.isRecordingStopped = isRecordingStopped
+        self.busy = busy
+        self.busyTakesTaps = busyTakesTaps
+        self.refused = refused
+        self.pending = pending
+        self.block = block
+        self.isTranslationSyncing = isTranslationSyncing
+        self.isTalkUnavailable = isTalkUnavailable
+        self.isReadOnly = isReadOnly
+        self.switchesTalkAndTranslation = switchesTalkAndTranslation
+        self.recordingCover = recordingCover
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralDockFacts: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralDockFacts: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralDockFacts {
+        return
+            try SpiralDockFacts(
+                isTranslating: FfiConverterBool.read(from: &buf), 
+                isTakingNotes: FfiConverterBool.read(from: &buf), 
+                isRecording: FfiConverterBool.read(from: &buf), 
+                isTalking: FfiConverterBool.read(from: &buf), 
+                isRecordingStopped: FfiConverterBool.read(from: &buf), 
+                busy: FfiConverterSequenceTypeSpiralAssistantJob.read(from: &buf), 
+                busyTakesTaps: FfiConverterBool.read(from: &buf), 
+                refused: FfiConverterOptionTypeSpiralAssistantJob.read(from: &buf), 
+                pending: FfiConverterOptionTypeSpiralAssistantJob.read(from: &buf), 
+                block: FfiConverterOptionTypeSpiralTranslationBlock.read(from: &buf), 
+                isTranslationSyncing: FfiConverterBool.read(from: &buf), 
+                isTalkUnavailable: FfiConverterBool.read(from: &buf), 
+                isReadOnly: FfiConverterBool.read(from: &buf), 
+                switchesTalkAndTranslation: FfiConverterBool.read(from: &buf), 
+                recordingCover: FfiConverterOptionTypeSpiralRecordingCoverPhase.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralDockFacts, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.isTranslating, into: &buf)
+        FfiConverterBool.write(value.isTakingNotes, into: &buf)
+        FfiConverterBool.write(value.isRecording, into: &buf)
+        FfiConverterBool.write(value.isTalking, into: &buf)
+        FfiConverterBool.write(value.isRecordingStopped, into: &buf)
+        FfiConverterSequenceTypeSpiralAssistantJob.write(value.busy, into: &buf)
+        FfiConverterBool.write(value.busyTakesTaps, into: &buf)
+        FfiConverterOptionTypeSpiralAssistantJob.write(value.refused, into: &buf)
+        FfiConverterOptionTypeSpiralAssistantJob.write(value.pending, into: &buf)
+        FfiConverterOptionTypeSpiralTranslationBlock.write(value.block, into: &buf)
+        FfiConverterBool.write(value.isTranslationSyncing, into: &buf)
+        FfiConverterBool.write(value.isTalkUnavailable, into: &buf)
+        FfiConverterBool.write(value.isReadOnly, into: &buf)
+        FfiConverterBool.write(value.switchesTalkAndTranslation, into: &buf)
+        FfiConverterOptionTypeSpiralRecordingCoverPhase.write(value.recordingCover, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralDockFacts_lift(_ buf: RustBuffer) throws -> SpiralDockFacts {
+    return try FfiConverterTypeSpiralDockFacts.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralDockFacts_lower(_ value: SpiralDockFacts) -> RustBuffer {
+    return FfiConverterTypeSpiralDockFacts.lower(value)
+}
+
+
+/**
  * An event plus every event related to it, as raw (decrypted) JSON.
  */
 public struct SpiralEventWithRelations: Equatable, Hashable {
@@ -36925,6 +45944,144 @@ public func FfiConverterTypeSpiralLikes_lower(_ value: SpiralLikes) -> RustBuffe
 
 
 /**
+ * One look's answer.
+ */
+public struct SpiralListeningFollow: Equatable, Hashable {
+    public var memory: SpiralListeningFollowMemory
+    /**
+     * The hold's end; none without a hold.
+     */
+    public var nextLookAtMs: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(memory: SpiralListeningFollowMemory, 
+        /**
+         * The hold's end; none without a hold.
+         */nextLookAtMs: UInt64?) {
+        self.memory = memory
+        self.nextLookAtMs = nextLookAtMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralListeningFollow: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralListeningFollow: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralListeningFollow {
+        return
+            try SpiralListeningFollow(
+                memory: FfiConverterTypeSpiralListeningFollowMemory.read(from: &buf), 
+                nextLookAtMs: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralListeningFollow, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralListeningFollowMemory.write(value.memory, into: &buf)
+        FfiConverterOptionUInt64.write(value.nextLookAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralListeningFollow_lift(_ buf: RustBuffer) throws -> SpiralListeningFollow {
+    return try FfiConverterTypeSpiralListeningFollow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralListeningFollow_lower(_ value: SpiralListeningFollow) -> RustBuffer {
+    return FfiConverterTypeSpiralListeningFollow.lower(value)
+}
+
+
+/**
+ * The listening choice and what follows it; nones are fresh. The app writes
+ * `pending_listen` itself (its own start, «Continue», a language change)
+ * and clears `dropped_language` once it gave new stops to the capsule.
+ */
+public struct SpiralListeningFollowMemory: Equatable, Hashable {
+    public var nowMs: UInt64
+    public var choice: String?
+    public var takeoverLanguage: String?
+    public var takeoverUntilMs: UInt64?
+    public var pendingListen: String?
+    public var droppedLanguage: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(nowMs: UInt64, choice: String?, takeoverLanguage: String?, takeoverUntilMs: UInt64?, pendingListen: String?, droppedLanguage: String?) {
+        self.nowMs = nowMs
+        self.choice = choice
+        self.takeoverLanguage = takeoverLanguage
+        self.takeoverUntilMs = takeoverUntilMs
+        self.pendingListen = pendingListen
+        self.droppedLanguage = droppedLanguage
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralListeningFollowMemory: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralListeningFollowMemory: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralListeningFollowMemory {
+        return
+            try SpiralListeningFollowMemory(
+                nowMs: FfiConverterUInt64.read(from: &buf), 
+                choice: FfiConverterOptionString.read(from: &buf), 
+                takeoverLanguage: FfiConverterOptionString.read(from: &buf), 
+                takeoverUntilMs: FfiConverterOptionUInt64.read(from: &buf), 
+                pendingListen: FfiConverterOptionString.read(from: &buf), 
+                droppedLanguage: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralListeningFollowMemory, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.nowMs, into: &buf)
+        FfiConverterOptionString.write(value.choice, into: &buf)
+        FfiConverterOptionString.write(value.takeoverLanguage, into: &buf)
+        FfiConverterOptionUInt64.write(value.takeoverUntilMs, into: &buf)
+        FfiConverterOptionString.write(value.pendingListen, into: &buf)
+        FfiConverterOptionString.write(value.droppedLanguage, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralListeningFollowMemory_lift(_ buf: RustBuffer) throws -> SpiralListeningFollowMemory {
+    return try FfiConverterTypeSpiralListeningFollowMemory.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralListeningFollowMemory_lower(_ value: SpiralListeningFollowMemory) -> RustBuffer {
+    return FfiConverterTypeSpiralListeningFollowMemory.lower(value)
+}
+
+
+/**
  * The post a generation thread now edits: its room and event, and the
  * room's name when the marker was written (empty when it names none).
  */
@@ -37147,6 +46304,93 @@ public func FfiConverterTypeSpiralMoveSender_lower(_ value: SpiralMoveSender) ->
 
 
 /**
+ * A match to add.
+ */
+public struct SpiralNewContactMatch: Equatable, Hashable, CustomDebugStringConvertible, CustomStringConvertible {
+    /**
+     * The place in the `entries` given to `book`, from 0: the contact and the
+     * number are that entry's.
+     */
+    public var entry: UInt32
+    public var userId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The place in the `entries` given to `book`, from 0: the contact and the
+         * number are that entry's.
+         */entry: UInt32, userId: String) {
+        self.entry = entry
+        self.userId = userId
+    }
+
+    
+
+    
+// The local Rust `Debug` implementation.
+public var debugDescription: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralnewcontactmatch_uniffi_trait_debug(
+            FfiConverterTypeSpiralNewContactMatch_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+// The local Rust `Display` implementation.
+public var description: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralnewcontactmatch_uniffi_trait_display(
+            FfiConverterTypeSpiralNewContactMatch_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+}
+
+#if compiler(>=6)
+extension SpiralNewContactMatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralNewContactMatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralNewContactMatch {
+        return
+            try SpiralNewContactMatch(
+                entry: FfiConverterUInt32.read(from: &buf), 
+                userId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralNewContactMatch, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.entry, into: &buf)
+        FfiConverterString.write(value.userId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralNewContactMatch_lift(_ buf: RustBuffer) throws -> SpiralNewContactMatch {
+    return try FfiConverterTypeSpiralNewContactMatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralNewContactMatch_lower(_ value: SpiralNewContactMatch) -> RustBuffer {
+    return FfiConverterTypeSpiralNewContactMatch.lower(value)
+}
+
+
+/**
  * One observed event, as raw (decrypted) JSON.
  */
 public struct SpiralObservedEvent: Equatable, Hashable {
@@ -37258,6 +46502,285 @@ public func FfiConverterTypeSpiralObservedEvent_lift(_ buf: RustBuffer) throws -
 #endif
 public func FfiConverterTypeSpiralObservedEvent_lower(_ value: SpiralObservedEvent) -> RustBuffer {
     return FfiConverterTypeSpiralObservedEvent.lower(value)
+}
+
+
+/**
+ * The app's two clocks, read together.
+ */
+public struct SpiralOwedEndsClock: Equatable, Hashable {
+    /**
+     * Monotonic, and counting while the device sleeps: `elapsedRealtime` on
+     * Android, `ContinuousClock` on iOS.
+     */
+    public var nowMs: UInt64
+    /**
+     * The wall clock, UTC epoch milliseconds.
+     */
+    public var epochMs: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Monotonic, and counting while the device sleeps: `elapsedRealtime` on
+         * Android, `ContinuousClock` on iOS.
+         */nowMs: UInt64, 
+        /**
+         * The wall clock, UTC epoch milliseconds.
+         */epochMs: Int64) {
+        self.nowMs = nowMs
+        self.epochMs = epochMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralOwedEndsClock: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralOwedEndsClock: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralOwedEndsClock {
+        return
+            try SpiralOwedEndsClock(
+                nowMs: FfiConverterUInt64.read(from: &buf), 
+                epochMs: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralOwedEndsClock, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.nowMs, into: &buf)
+        FfiConverterInt64.write(value.epochMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwedEndsClock_lift(_ buf: RustBuffer) throws -> SpiralOwedEndsClock {
+    return try FfiConverterTypeSpiralOwedEndsClock.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwedEndsClock_lower(_ value: SpiralOwedEndsClock) -> RustBuffer {
+    return FfiConverterTypeSpiralOwedEndsClock.lower(value)
+}
+
+
+/**
+ * What `sending` says.
+ */
+public struct SpiralOwedEndsSending: Equatable, Hashable {
+    /**
+     * The app's own End, for `answered`.
+     */
+    public var ownTry: SpiralOwedEndsTry
+    /**
+     * Done before that End is sent. It has no `sends`.
+     */
+    public var step: SpiralOwedEndsStep
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The app's own End, for `answered`.
+         */ownTry: SpiralOwedEndsTry, 
+        /**
+         * Done before that End is sent. It has no `sends`.
+         */step: SpiralOwedEndsStep) {
+        self.ownTry = ownTry
+        self.step = step
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralOwedEndsSending: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralOwedEndsSending: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralOwedEndsSending {
+        return
+            try SpiralOwedEndsSending(
+                ownTry: FfiConverterTypeSpiralOwedEndsTry.read(from: &buf), 
+                step: FfiConverterTypeSpiralOwedEndsStep.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralOwedEndsSending, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralOwedEndsTry.write(value.ownTry, into: &buf)
+        FfiConverterTypeSpiralOwedEndsStep.write(value.step, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwedEndsSending_lift(_ buf: RustBuffer) throws -> SpiralOwedEndsSending {
+    return try FfiConverterTypeSpiralOwedEndsSending.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwedEndsSending_lower(_ value: SpiralOwedEndsSending) -> RustBuffer {
+    return FfiConverterTypeSpiralOwedEndsSending.lower(value)
+}
+
+
+/**
+ * What the app does now: `store` first, then `sends`.
+ */
+public struct SpiralOwedEndsStep: Equatable, Hashable {
+    /**
+     * None: leave what is stored.
+     */
+    public var store: SpiralOwedEndsStore?
+    /**
+     * The Ends to send now.
+     */
+    public var sends: [SpiralOwedEndsTry]
+    /**
+     * On the monotonic clock; none when nothing is owed. A time already past
+     * means «call `look` now».
+     */
+    public var nextLookAtMs: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * None: leave what is stored.
+         */store: SpiralOwedEndsStore?, 
+        /**
+         * The Ends to send now.
+         */sends: [SpiralOwedEndsTry], 
+        /**
+         * On the monotonic clock; none when nothing is owed. A time already past
+         * means «call `look` now».
+         */nextLookAtMs: UInt64?) {
+        self.store = store
+        self.sends = sends
+        self.nextLookAtMs = nextLookAtMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralOwedEndsStep: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralOwedEndsStep: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralOwedEndsStep {
+        return
+            try SpiralOwedEndsStep(
+                store: FfiConverterOptionTypeSpiralOwedEndsStore.read(from: &buf), 
+                sends: FfiConverterSequenceTypeSpiralOwedEndsTry.read(from: &buf), 
+                nextLookAtMs: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralOwedEndsStep, into buf: inout [UInt8]) {
+        FfiConverterOptionTypeSpiralOwedEndsStore.write(value.store, into: &buf)
+        FfiConverterSequenceTypeSpiralOwedEndsTry.write(value.sends, into: &buf)
+        FfiConverterOptionUInt64.write(value.nextLookAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwedEndsStep_lift(_ buf: RustBuffer) throws -> SpiralOwedEndsStep {
+    return try FfiConverterTypeSpiralOwedEndsStep.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwedEndsStep_lower(_ value: SpiralOwedEndsStep) -> RustBuffer {
+    return FfiConverterTypeSpiralOwedEndsStep.lower(value)
+}
+
+
+/**
+ * One try of an End: which session to end, and the id its answer is handed
+ * back with.
+ */
+public struct SpiralOwedEndsTry: Equatable, Hashable {
+    public var sessionId: String
+    public var tryId: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(sessionId: String, tryId: UInt64) {
+        self.sessionId = sessionId
+        self.tryId = tryId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralOwedEndsTry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralOwedEndsTry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralOwedEndsTry {
+        return
+            try SpiralOwedEndsTry(
+                sessionId: FfiConverterString.read(from: &buf), 
+                tryId: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralOwedEndsTry, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.sessionId, into: &buf)
+        FfiConverterUInt64.write(value.tryId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwedEndsTry_lift(_ buf: RustBuffer) throws -> SpiralOwedEndsTry {
+    return try FfiConverterTypeSpiralOwedEndsTry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwedEndsTry_lower(_ value: SpiralOwedEndsTry) -> RustBuffer {
+    return FfiConverterTypeSpiralOwedEndsTry.lower(value)
 }
 
 
@@ -37397,6 +46920,97 @@ public func FfiConverterTypeSpiralPackedPost_lift(_ buf: RustBuffer) throws -> S
 #endif
 public func FfiConverterTypeSpiralPackedPost_lower(_ value: SpiralPackedPost) -> RustBuffer {
     return FfiConverterTypeSpiralPackedPost.lower(value)
+}
+
+
+/**
+ * A seed packed (`spiral_post_seed_pack`).
+ */
+public struct SpiralPackedSeed: Equatable, Hashable, CustomDebugStringConvertible, CustomStringConvertible {
+    /**
+     * The container, to upload encrypted.
+     */
+    public var packed: Data
+    /**
+     * Its digest, which the seed names (`spiral_post_seed_content`).
+     */
+    public var sha256: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The container, to upload encrypted.
+         */packed: Data, 
+        /**
+         * Its digest, which the seed names (`spiral_post_seed_content`).
+         */sha256: String) {
+        self.packed = packed
+        self.sha256 = sha256
+    }
+
+    
+
+    
+// The local Rust `Debug` implementation.
+public var debugDescription: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralpackedseed_uniffi_trait_debug(
+            FfiConverterTypeSpiralPackedSeed_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+// The local Rust `Display` implementation.
+public var description: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralpackedseed_uniffi_trait_display(
+            FfiConverterTypeSpiralPackedSeed_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+}
+
+#if compiler(>=6)
+extension SpiralPackedSeed: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPackedSeed: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPackedSeed {
+        return
+            try SpiralPackedSeed(
+                packed: FfiConverterData.read(from: &buf), 
+                sha256: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPackedSeed, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.packed, into: &buf)
+        FfiConverterString.write(value.sha256, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPackedSeed_lift(_ buf: RustBuffer) throws -> SpiralPackedSeed {
+    return try FfiConverterTypeSpiralPackedSeed.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPackedSeed_lower(_ value: SpiralPackedSeed) -> RustBuffer {
+    return FfiConverterTypeSpiralPackedSeed.lower(value)
 }
 
 
@@ -37795,6 +47409,337 @@ public func FfiConverterTypeSpiralPendingWrite_lift(_ buf: RustBuffer) throws ->
 #endif
 public func FfiConverterTypeSpiralPendingWrite_lower(_ value: SpiralPendingWrite) -> RustBuffer {
     return FfiConverterTypeSpiralPendingWrite.lower(value)
+}
+
+
+/**
+ * A number of a contact, for one round.
+ */
+public struct SpiralPhoneBookEntry: Equatable, Hashable, CustomDebugStringConvertible, CustomStringConvertible {
+    /**
+     * The contact, as the app counts them: 0, 1, 2 and so on in the order it
+     * meets them, for this round only. The app keeps which contact has which
+     * number and maps it back itself.
+     *
+     * It must not be derived from the contact's name, its phone number or the
+     * phone book's key of it, a hash of one of them included: Android's
+     * `LOOKUP_KEY` holds the name.
+     */
+    public var contact: UInt32
+    /**
+     * The number in E.164, as the app normalised it. One that isn't is not
+     * sent, but it keeps its place in the list.
+     */
+    public var number: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The contact, as the app counts them: 0, 1, 2 and so on in the order it
+         * meets them, for this round only. The app keeps which contact has which
+         * number and maps it back itself.
+         *
+         * It must not be derived from the contact's name, its phone number or the
+         * phone book's key of it, a hash of one of them included: Android's
+         * `LOOKUP_KEY` holds the name.
+         */contact: UInt32, 
+        /**
+         * The number in E.164, as the app normalised it. One that isn't is not
+         * sent, but it keeps its place in the list.
+         */number: String) {
+        self.contact = contact
+        self.number = number
+    }
+
+    
+
+    
+// The local Rust `Debug` implementation.
+public var debugDescription: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralphonebookentry_uniffi_trait_debug(
+            FfiConverterTypeSpiralPhoneBookEntry_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+// The local Rust `Display` implementation.
+public var description: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralphonebookentry_uniffi_trait_display(
+            FfiConverterTypeSpiralPhoneBookEntry_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+}
+
+#if compiler(>=6)
+extension SpiralPhoneBookEntry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPhoneBookEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPhoneBookEntry {
+        return
+            try SpiralPhoneBookEntry(
+                contact: FfiConverterUInt32.read(from: &buf), 
+                number: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPhoneBookEntry, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.contact, into: &buf)
+        FfiConverterString.write(value.number, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneBookEntry_lift(_ buf: RustBuffer) throws -> SpiralPhoneBookEntry {
+    return try FfiConverterTypeSpiralPhoneBookEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneBookEntry_lower(_ value: SpiralPhoneBookEntry) -> RustBuffer {
+    return FfiConverterTypeSpiralPhoneBookEntry.lower(value)
+}
+
+
+/**
+ * How a round ended.
+ */
+public struct SpiralPhoneLookupOutcome: Equatable, Hashable, CustomDebugStringConvertible, CustomStringConvertible {
+    /**
+     * What the person is told.
+     */
+    public var result: SpiralPhoneLookupResult
+    /**
+     * What the app does with its store, whatever `result` is. Not after a
+     * sign-out that came while the round ran.
+     */
+    public var store: SpiralContactStoreChange
+    /**
+     * Whose profiles to read now, each person once; whoever does not stay
+     * (`spiral_contact_match_stays`) goes from the store.
+     */
+    public var checkProfiles: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * What the person is told.
+         */result: SpiralPhoneLookupResult, 
+        /**
+         * What the app does with its store, whatever `result` is. Not after a
+         * sign-out that came while the round ran.
+         */store: SpiralContactStoreChange, 
+        /**
+         * Whose profiles to read now, each person once; whoever does not stay
+         * (`spiral_contact_match_stays`) goes from the store.
+         */checkProfiles: [String]) {
+        self.result = result
+        self.store = store
+        self.checkProfiles = checkProfiles
+    }
+
+    
+
+    
+// The local Rust `Debug` implementation.
+public var debugDescription: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralphonelookupoutcome_uniffi_trait_debug(
+            FfiConverterTypeSpiralPhoneLookupOutcome_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+// The local Rust `Display` implementation.
+public var description: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralphonelookupoutcome_uniffi_trait_display(
+            FfiConverterTypeSpiralPhoneLookupOutcome_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+}
+
+#if compiler(>=6)
+extension SpiralPhoneLookupOutcome: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPhoneLookupOutcome: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPhoneLookupOutcome {
+        return
+            try SpiralPhoneLookupOutcome(
+                result: FfiConverterTypeSpiralPhoneLookupResult.read(from: &buf), 
+                store: FfiConverterTypeSpiralContactStoreChange.read(from: &buf), 
+                checkProfiles: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPhoneLookupOutcome, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralPhoneLookupResult.write(value.result, into: &buf)
+        FfiConverterTypeSpiralContactStoreChange.write(value.store, into: &buf)
+        FfiConverterSequenceString.write(value.checkProfiles, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneLookupOutcome_lift(_ buf: RustBuffer) throws -> SpiralPhoneLookupOutcome {
+    return try FfiConverterTypeSpiralPhoneLookupOutcome.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneLookupOutcome_lower(_ value: SpiralPhoneLookupOutcome) -> RustBuffer {
+    return FfiConverterTypeSpiralPhoneLookupOutcome.lower(value)
+}
+
+
+/**
+ * What a round starts with.
+ */
+public struct SpiralPhoneLookupStart: Equatable, Hashable, CustomDebugStringConvertible, CustomStringConvertible {
+    /**
+     * The person let the app read their contacts, all or some.
+     */
+    public var canReadContacts: Bool
+    public var reason: SpiralPhoneLookupReason
+    /**
+     * The wall clock, UTC epoch milliseconds.
+     */
+    public var nowMs: Int64
+    /**
+     * `memory` of the last `Write`; none when there is none, or the store
+     * can't be read.
+     */
+    public var memory: String?
+    /**
+     * The last answer to `GET /me/phone` that the app has, from any screen, as
+     * it came; none without one. It asks for nothing: with the person's number
+     * of another region now, the whole phone book is asked for again.
+     */
+    public var lastStatus: SpiralPhoneLookupAnswer?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The person let the app read their contacts, all or some.
+         */canReadContacts: Bool, reason: SpiralPhoneLookupReason, 
+        /**
+         * The wall clock, UTC epoch milliseconds.
+         */nowMs: Int64, 
+        /**
+         * `memory` of the last `Write`; none when there is none, or the store
+         * can't be read.
+         */memory: String?, 
+        /**
+         * The last answer to `GET /me/phone` that the app has, from any screen, as
+         * it came; none without one. It asks for nothing: with the person's number
+         * of another region now, the whole phone book is asked for again.
+         */lastStatus: SpiralPhoneLookupAnswer?) {
+        self.canReadContacts = canReadContacts
+        self.reason = reason
+        self.nowMs = nowMs
+        self.memory = memory
+        self.lastStatus = lastStatus
+    }
+
+    
+
+    
+// The local Rust `Debug` implementation.
+public var debugDescription: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralphonelookupstart_uniffi_trait_debug(
+            FfiConverterTypeSpiralPhoneLookupStart_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+// The local Rust `Display` implementation.
+public var description: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralphonelookupstart_uniffi_trait_display(
+            FfiConverterTypeSpiralPhoneLookupStart_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+}
+
+#if compiler(>=6)
+extension SpiralPhoneLookupStart: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPhoneLookupStart: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPhoneLookupStart {
+        return
+            try SpiralPhoneLookupStart(
+                canReadContacts: FfiConverterBool.read(from: &buf), 
+                reason: FfiConverterTypeSpiralPhoneLookupReason.read(from: &buf), 
+                nowMs: FfiConverterInt64.read(from: &buf), 
+                memory: FfiConverterOptionString.read(from: &buf), 
+                lastStatus: FfiConverterOptionTypeSpiralPhoneLookupAnswer.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralPhoneLookupStart, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.canReadContacts, into: &buf)
+        FfiConverterTypeSpiralPhoneLookupReason.write(value.reason, into: &buf)
+        FfiConverterInt64.write(value.nowMs, into: &buf)
+        FfiConverterOptionString.write(value.memory, into: &buf)
+        FfiConverterOptionTypeSpiralPhoneLookupAnswer.write(value.lastStatus, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneLookupStart_lift(_ buf: RustBuffer) throws -> SpiralPhoneLookupStart {
+    return try FfiConverterTypeSpiralPhoneLookupStart.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneLookupStart_lower(_ value: SpiralPhoneLookupStart) -> RustBuffer {
+    return FfiConverterTypeSpiralPhoneLookupStart.lower(value)
 }
 
 
@@ -38529,6 +48474,67 @@ public func FfiConverterTypeSpiralPreparedWrite_lower(_ value: SpiralPreparedWri
 
 
 /**
+ * An agent's last producing document, as a stop needs it.
+ */
+public struct SpiralProducingAgent: Equatable, Hashable {
+    public var agent: String
+    public var owner: String?
+    public var lanes: [SpiralTranslationLane]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(agent: String, owner: String?, lanes: [SpiralTranslationLane]) {
+        self.agent = agent
+        self.owner = owner
+        self.lanes = lanes
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralProducingAgent: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralProducingAgent: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralProducingAgent {
+        return
+            try SpiralProducingAgent(
+                agent: FfiConverterString.read(from: &buf), 
+                owner: FfiConverterOptionString.read(from: &buf), 
+                lanes: FfiConverterSequenceTypeSpiralTranslationLane.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralProducingAgent, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.agent, into: &buf)
+        FfiConverterOptionString.write(value.owner, into: &buf)
+        FfiConverterSequenceTypeSpiralTranslationLane.write(value.lanes, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralProducingAgent_lift(_ buf: RustBuffer) throws -> SpiralProducingAgent {
+    return try FfiConverterTypeSpiralProducingAgent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralProducingAgent_lower(_ value: SpiralProducingAgent) -> RustBuffer {
+    return FfiConverterTypeSpiralProducingAgent.lower(value)
+}
+
+
+/**
  * A tool as everyone in the room sees it (`ToolsBannerEntry.Tool`).
  */
 public struct SpiralPublicTool: Equatable, Hashable {
@@ -38663,6 +48669,387 @@ public func FfiConverterTypeSpiralPublishDestination_lift(_ buf: RustBuffer) thr
 #endif
 public func FfiConverterTypeSpiralPublishDestination_lower(_ value: SpiralPublishDestination) -> RustBuffer {
     return FfiConverterTypeSpiralPublishDestination.lower(value)
+}
+
+
+/**
+ * The cover the dock shows.
+ */
+public struct SpiralRecordingCover: Equatable, Hashable {
+    /**
+     * None when only a refusal said so, naming no one.
+     */
+    public var agent: String?
+    public var owner: String?
+    public var phase: SpiralRecordingCoverPhase
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * None when only a refusal said so, naming no one.
+         */agent: String?, owner: String?, phase: SpiralRecordingCoverPhase) {
+        self.agent = agent
+        self.owner = owner
+        self.phase = phase
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralRecordingCover: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralRecordingCover: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralRecordingCover {
+        return
+            try SpiralRecordingCover(
+                agent: FfiConverterOptionString.read(from: &buf), 
+                owner: FfiConverterOptionString.read(from: &buf), 
+                phase: FfiConverterTypeSpiralRecordingCoverPhase.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralRecordingCover, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.agent, into: &buf)
+        FfiConverterOptionString.write(value.owner, into: &buf)
+        FfiConverterTypeSpiralRecordingCoverPhase.write(value.phase, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRecordingCover_lift(_ buf: RustBuffer) throws -> SpiralRecordingCover {
+    return try FfiConverterTypeSpiralRecordingCover.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRecordingCover_lower(_ value: SpiralRecordingCover) -> RustBuffer {
+    return FfiConverterTypeSpiralRecordingCover.lower(value)
+}
+
+
+/**
+ * One look's answer.
+ */
+public struct SpiralRecordingCoverFold: Equatable, Hashable {
+    public var memory: SpiralRecordingCoverMemory
+    public var cover: SpiralRecordingCover?
+    /**
+     * Anyone records this call now: the header's REC and the minimised bar's.
+     * Never off while something may be recorded. It follows the recorders'
+     * documents and never a tap: one's own «off» keeps REC until the recorder
+     * says it stopped, «on» shows it once it runs. One's own counts as
+     * anyone's, and one that is leaving counts while its document says it
+     * captures. One only armed captures nothing yet. One still in the call
+     * without a document, as after a reconnect, counts until its document says
+     * otherwise or it leaves; a start the platform refused because someone
+     * records counts for its 20 s.
+     */
+    public var isRecording: Bool
+    /**
+     * When a refusal's 20 s end; none otherwise.
+     */
+    public var nextLookAtMs: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(memory: SpiralRecordingCoverMemory, cover: SpiralRecordingCover?, 
+        /**
+         * Anyone records this call now: the header's REC and the minimised bar's.
+         * Never off while something may be recorded. It follows the recorders'
+         * documents and never a tap: one's own «off» keeps REC until the recorder
+         * says it stopped, «on» shows it once it runs. One's own counts as
+         * anyone's, and one that is leaving counts while its document says it
+         * captures. One only armed captures nothing yet. One still in the call
+         * without a document, as after a reconnect, counts until its document says
+         * otherwise or it leaves; a start the platform refused because someone
+         * records counts for its 20 s.
+         */isRecording: Bool, 
+        /**
+         * When a refusal's 20 s end; none otherwise.
+         */nextLookAtMs: UInt64?) {
+        self.memory = memory
+        self.cover = cover
+        self.isRecording = isRecording
+        self.nextLookAtMs = nextLookAtMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralRecordingCoverFold: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralRecordingCoverFold: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralRecordingCoverFold {
+        return
+            try SpiralRecordingCoverFold(
+                memory: FfiConverterTypeSpiralRecordingCoverMemory.read(from: &buf), 
+                cover: FfiConverterOptionTypeSpiralRecordingCover.read(from: &buf), 
+                isRecording: FfiConverterBool.read(from: &buf), 
+                nextLookAtMs: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralRecordingCoverFold, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralRecordingCoverMemory.write(value.memory, into: &buf)
+        FfiConverterOptionTypeSpiralRecordingCover.write(value.cover, into: &buf)
+        FfiConverterBool.write(value.isRecording, into: &buf)
+        FfiConverterOptionUInt64.write(value.nextLookAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRecordingCoverFold_lift(_ buf: RustBuffer) throws -> SpiralRecordingCoverFold {
+    return try FfiConverterTypeSpiralRecordingCoverFold.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRecordingCoverFold_lower(_ value: SpiralRecordingCoverFold) -> RustBuffer {
+    return FfiConverterTypeSpiralRecordingCoverFold.lower(value)
+}
+
+
+/**
+ * What one look at the cover reads, besides the call's roster.
+ */
+public struct SpiralRecordingCoverInputs: Equatable, Hashable {
+    /**
+     * None until it is known which agents are mine: the cover waits for it,
+     * `is_recording` doesn't.
+     */
+    public var ownAgents: [String]?
+    /**
+     * Whom an assistant's name may say it belongs to, when its document
+     * doesn't (`spiral_call_assistant_owner`): the call's people, then the
+     * room's.
+     */
+    public var people: [String]
+    public var refusal: SpiralRecordingRefusal?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * None until it is known which agents are mine: the cover waits for it,
+         * `is_recording` doesn't.
+         */ownAgents: [String]?, 
+        /**
+         * Whom an assistant's name may say it belongs to, when its document
+         * doesn't (`spiral_call_assistant_owner`): the call's people, then the
+         * room's.
+         */people: [String], refusal: SpiralRecordingRefusal?) {
+        self.ownAgents = ownAgents
+        self.people = people
+        self.refusal = refusal
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralRecordingCoverInputs: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralRecordingCoverInputs: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralRecordingCoverInputs {
+        return
+            try SpiralRecordingCoverInputs(
+                ownAgents: FfiConverterOptionSequenceString.read(from: &buf), 
+                people: FfiConverterSequenceString.read(from: &buf), 
+                refusal: FfiConverterOptionTypeSpiralRecordingRefusal.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralRecordingCoverInputs, into buf: inout [UInt8]) {
+        FfiConverterOptionSequenceString.write(value.ownAgents, into: &buf)
+        FfiConverterSequenceString.write(value.people, into: &buf)
+        FfiConverterOptionTypeSpiralRecordingRefusal.write(value.refusal, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRecordingCoverInputs_lift(_ buf: RustBuffer) throws -> SpiralRecordingCoverInputs {
+    return try FfiConverterTypeSpiralRecordingCoverInputs.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRecordingCoverInputs_lower(_ value: SpiralRecordingCoverInputs) -> RustBuffer {
+    return FfiConverterTypeSpiralRecordingCoverInputs.lower(value)
+}
+
+
+/**
+ * What the cover remembers; none and zero are fresh.
+ */
+public struct SpiralRecordingCoverMemory: Equatable, Hashable {
+    public var nowMs: UInt64
+    public var cover: SpiralRecordingCover?
+    public var isConfirmed: Bool
+    public var settledRefusalAtMs: UInt64?
+    /**
+     * Who recorded by their last document and is still in the call.
+     */
+    public var recorders: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(nowMs: UInt64, cover: SpiralRecordingCover?, isConfirmed: Bool, settledRefusalAtMs: UInt64?, 
+        /**
+         * Who recorded by their last document and is still in the call.
+         */recorders: [String]) {
+        self.nowMs = nowMs
+        self.cover = cover
+        self.isConfirmed = isConfirmed
+        self.settledRefusalAtMs = settledRefusalAtMs
+        self.recorders = recorders
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralRecordingCoverMemory: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralRecordingCoverMemory: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralRecordingCoverMemory {
+        return
+            try SpiralRecordingCoverMemory(
+                nowMs: FfiConverterUInt64.read(from: &buf), 
+                cover: FfiConverterOptionTypeSpiralRecordingCover.read(from: &buf), 
+                isConfirmed: FfiConverterBool.read(from: &buf), 
+                settledRefusalAtMs: FfiConverterOptionUInt64.read(from: &buf), 
+                recorders: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralRecordingCoverMemory, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.nowMs, into: &buf)
+        FfiConverterOptionTypeSpiralRecordingCover.write(value.cover, into: &buf)
+        FfiConverterBool.write(value.isConfirmed, into: &buf)
+        FfiConverterOptionUInt64.write(value.settledRefusalAtMs, into: &buf)
+        FfiConverterSequenceString.write(value.recorders, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRecordingCoverMemory_lift(_ buf: RustBuffer) throws -> SpiralRecordingCoverMemory {
+    return try FfiConverterTypeSpiralRecordingCoverMemory.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRecordingCoverMemory_lower(_ value: SpiralRecordingCoverMemory) -> RustBuffer {
+    return FfiConverterTypeSpiralRecordingCoverMemory.lower(value)
+}
+
+
+/**
+ * A refused start (`409 /errors/recording-covered`).
+ */
+public struct SpiralRecordingRefusal: Equatable, Hashable {
+    public var agent: String?
+    public var owner: String?
+    /**
+     * On the app's monotonic clock.
+     */
+    public var atMs: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(agent: String?, owner: String?, 
+        /**
+         * On the app's monotonic clock.
+         */atMs: UInt64) {
+        self.agent = agent
+        self.owner = owner
+        self.atMs = atMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralRecordingRefusal: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralRecordingRefusal: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralRecordingRefusal {
+        return
+            try SpiralRecordingRefusal(
+                agent: FfiConverterOptionString.read(from: &buf), 
+                owner: FfiConverterOptionString.read(from: &buf), 
+                atMs: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralRecordingRefusal, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.agent, into: &buf)
+        FfiConverterOptionString.write(value.owner, into: &buf)
+        FfiConverterUInt64.write(value.atMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRecordingRefusal_lift(_ buf: RustBuffer) throws -> SpiralRecordingRefusal {
+    return try FfiConverterTypeSpiralRecordingRefusal.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRecordingRefusal_lower(_ value: SpiralRecordingRefusal) -> RustBuffer {
+    return FfiConverterTypeSpiralRecordingRefusal.lower(value)
 }
 
 
@@ -39077,6 +49464,113 @@ public func FfiConverterTypeSpiralRoomToolsAgent_lift(_ buf: RustBuffer) throws 
 #endif
 public func FfiConverterTypeSpiralRoomToolsAgent_lower(_ value: SpiralRoomToolsAgent) -> RustBuffer {
     return FfiConverterTypeSpiralRoomToolsAgent.lower(value)
+}
+
+
+/**
+ * A match the app's store holds.
+ */
+public struct SpiralStoredContactMatch: Equatable, Hashable, CustomDebugStringConvertible, CustomStringConvertible {
+    /**
+     * The app's own id of the match, random.
+     */
+    public var id: String
+    /**
+     * The contact, as `SpiralPhoneBookEntry.contact` counts them in this
+     * round; none when the phone book no longer has it.
+     */
+    public var contact: UInt32?
+    /**
+     * The number it was found by, in E.164.
+     */
+    public var number: String
+    public var userId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The app's own id of the match, random.
+         */id: String, 
+        /**
+         * The contact, as `SpiralPhoneBookEntry.contact` counts them in this
+         * round; none when the phone book no longer has it.
+         */contact: UInt32?, 
+        /**
+         * The number it was found by, in E.164.
+         */number: String, userId: String) {
+        self.id = id
+        self.contact = contact
+        self.number = number
+        self.userId = userId
+    }
+
+    
+
+    
+// The local Rust `Debug` implementation.
+public var debugDescription: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralstoredcontactmatch_uniffi_trait_debug(
+            FfiConverterTypeSpiralStoredContactMatch_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+// The local Rust `Display` implementation.
+public var description: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralstoredcontactmatch_uniffi_trait_display(
+            FfiConverterTypeSpiralStoredContactMatch_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+}
+
+#if compiler(>=6)
+extension SpiralStoredContactMatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralStoredContactMatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralStoredContactMatch {
+        return
+            try SpiralStoredContactMatch(
+                id: FfiConverterString.read(from: &buf), 
+                contact: FfiConverterOptionUInt32.read(from: &buf), 
+                number: FfiConverterString.read(from: &buf), 
+                userId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralStoredContactMatch, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterOptionUInt32.write(value.contact, into: &buf)
+        FfiConverterString.write(value.number, into: &buf)
+        FfiConverterString.write(value.userId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralStoredContactMatch_lift(_ buf: RustBuffer) throws -> SpiralStoredContactMatch {
+    return try FfiConverterTypeSpiralStoredContactMatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralStoredContactMatch_lower(_ value: SpiralStoredContactMatch) -> RustBuffer {
+    return FfiConverterTypeSpiralStoredContactMatch.lower(value)
 }
 
 
@@ -39642,6 +50136,1050 @@ public func FfiConverterTypeSpiralToolsSeedAgent_lower(_ value: SpiralToolsSeedA
 
 
 /**
+ * The action and the job ringed as asked for.
+ */
+public struct SpiralTranslationActionAnswer: Equatable, Hashable {
+    public var action: SpiralTranslationAction?
+    /**
+     * Never Translation while alone.
+     */
+    public var pendingJob: SpiralAssistantJob?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(action: SpiralTranslationAction?, 
+        /**
+         * Never Translation while alone.
+         */pendingJob: SpiralAssistantJob?) {
+        self.action = action
+        self.pendingJob = pendingJob
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralTranslationActionAnswer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationActionAnswer: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationActionAnswer {
+        return
+            try SpiralTranslationActionAnswer(
+                action: FfiConverterOptionTypeSpiralTranslationAction.read(from: &buf), 
+                pendingJob: FfiConverterOptionTypeSpiralAssistantJob.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralTranslationActionAnswer, into buf: inout [UInt8]) {
+        FfiConverterOptionTypeSpiralTranslationAction.write(value.action, into: &buf)
+        FfiConverterOptionTypeSpiralAssistantJob.write(value.pendingJob, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationActionAnswer_lift(_ buf: RustBuffer) throws -> SpiralTranslationActionAnswer {
+    return try FfiConverterTypeSpiralTranslationActionAnswer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationActionAnswer_lower(_ value: SpiralTranslationActionAnswer) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationActionAnswer.lower(value)
+}
+
+
+/**
+ * What the translation's action reads.
+ */
+public struct SpiralTranslationActionFacts: Equatable, Hashable {
+    public var stage: SpiralTranslationActionStage
+    public var isAssistantPage: Bool
+    public var isTranslationOn: Bool
+    public var hasControl: Bool
+    public var isPresent: Bool
+    public var pickedLanguage: String?
+    public var translationLanguage: String?
+    /**
+     * `SpiralTranslationState.is_alone`.
+     */
+    public var isAlone: Bool
+    /**
+     * A start is on its way.
+     */
+    public var isStarting: Bool
+    public var questionJob: SpiralAssistantJob?
+    public var isStartOffered: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(stage: SpiralTranslationActionStage, isAssistantPage: Bool, isTranslationOn: Bool, hasControl: Bool, isPresent: Bool, pickedLanguage: String?, translationLanguage: String?, 
+        /**
+         * `SpiralTranslationState.is_alone`.
+         */isAlone: Bool, 
+        /**
+         * A start is on its way.
+         */isStarting: Bool, questionJob: SpiralAssistantJob?, isStartOffered: Bool) {
+        self.stage = stage
+        self.isAssistantPage = isAssistantPage
+        self.isTranslationOn = isTranslationOn
+        self.hasControl = hasControl
+        self.isPresent = isPresent
+        self.pickedLanguage = pickedLanguage
+        self.translationLanguage = translationLanguage
+        self.isAlone = isAlone
+        self.isStarting = isStarting
+        self.questionJob = questionJob
+        self.isStartOffered = isStartOffered
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralTranslationActionFacts: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationActionFacts: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationActionFacts {
+        return
+            try SpiralTranslationActionFacts(
+                stage: FfiConverterTypeSpiralTranslationActionStage.read(from: &buf), 
+                isAssistantPage: FfiConverterBool.read(from: &buf), 
+                isTranslationOn: FfiConverterBool.read(from: &buf), 
+                hasControl: FfiConverterBool.read(from: &buf), 
+                isPresent: FfiConverterBool.read(from: &buf), 
+                pickedLanguage: FfiConverterOptionString.read(from: &buf), 
+                translationLanguage: FfiConverterOptionString.read(from: &buf), 
+                isAlone: FfiConverterBool.read(from: &buf), 
+                isStarting: FfiConverterBool.read(from: &buf), 
+                questionJob: FfiConverterOptionTypeSpiralAssistantJob.read(from: &buf), 
+                isStartOffered: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralTranslationActionFacts, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralTranslationActionStage.write(value.stage, into: &buf)
+        FfiConverterBool.write(value.isAssistantPage, into: &buf)
+        FfiConverterBool.write(value.isTranslationOn, into: &buf)
+        FfiConverterBool.write(value.hasControl, into: &buf)
+        FfiConverterBool.write(value.isPresent, into: &buf)
+        FfiConverterOptionString.write(value.pickedLanguage, into: &buf)
+        FfiConverterOptionString.write(value.translationLanguage, into: &buf)
+        FfiConverterBool.write(value.isAlone, into: &buf)
+        FfiConverterBool.write(value.isStarting, into: &buf)
+        FfiConverterOptionTypeSpiralAssistantJob.write(value.questionJob, into: &buf)
+        FfiConverterBool.write(value.isStartOffered, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationActionFacts_lift(_ buf: RustBuffer) throws -> SpiralTranslationActionFacts {
+    return try FfiConverterTypeSpiralTranslationActionFacts.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationActionFacts_lower(_ value: SpiralTranslationActionFacts) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationActionFacts.lower(value)
+}
+
+
+/**
+ * What the call reads for one person's translation, besides its roster.
+ */
+public struct SpiralTranslationInputs: Equatable, Hashable {
+    public var ownUserId: String?
+    /**
+     * A catalogue code, or what is shown for it.
+     */
+    public var myLanguage: String
+    public var ownAgents: [String]
+    public var choice: String?
+    /**
+     * The language held through a takeover.
+     */
+    public var heldLanguage: String?
+    /**
+     * Languages whose lane I listened to stopped, in order.
+     */
+    public var stoppedLanguages: [String]
+    /**
+     * Languages the menu showed already.
+     */
+    public var seenLanguages: [String]
+    public var block: SpiralTranslationBlock?
+    public var isPrivateCall: Bool
+    /**
+     * My language is a catalogue code.
+     */
+    public var canProduceMyLanguage: Bool
+    public var isLanguageChosen: Bool
+    /**
+     * My own assistant translates, or is asked to.
+     */
+    public var isOwnTranslating: Bool
+    /**
+     * My assistants are read, or there is no platform to read them from.
+     */
+    public var isAssistantsListRead: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(ownUserId: String?, 
+        /**
+         * A catalogue code, or what is shown for it.
+         */myLanguage: String, ownAgents: [String], choice: String?, 
+        /**
+         * The language held through a takeover.
+         */heldLanguage: String?, 
+        /**
+         * Languages whose lane I listened to stopped, in order.
+         */stoppedLanguages: [String], 
+        /**
+         * Languages the menu showed already.
+         */seenLanguages: [String], block: SpiralTranslationBlock?, isPrivateCall: Bool, 
+        /**
+         * My language is a catalogue code.
+         */canProduceMyLanguage: Bool, isLanguageChosen: Bool, 
+        /**
+         * My own assistant translates, or is asked to.
+         */isOwnTranslating: Bool, 
+        /**
+         * My assistants are read, or there is no platform to read them from.
+         */isAssistantsListRead: Bool) {
+        self.ownUserId = ownUserId
+        self.myLanguage = myLanguage
+        self.ownAgents = ownAgents
+        self.choice = choice
+        self.heldLanguage = heldLanguage
+        self.stoppedLanguages = stoppedLanguages
+        self.seenLanguages = seenLanguages
+        self.block = block
+        self.isPrivateCall = isPrivateCall
+        self.canProduceMyLanguage = canProduceMyLanguage
+        self.isLanguageChosen = isLanguageChosen
+        self.isOwnTranslating = isOwnTranslating
+        self.isAssistantsListRead = isAssistantsListRead
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralTranslationInputs: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationInputs: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationInputs {
+        return
+            try SpiralTranslationInputs(
+                ownUserId: FfiConverterOptionString.read(from: &buf), 
+                myLanguage: FfiConverterString.read(from: &buf), 
+                ownAgents: FfiConverterSequenceString.read(from: &buf), 
+                choice: FfiConverterOptionString.read(from: &buf), 
+                heldLanguage: FfiConverterOptionString.read(from: &buf), 
+                stoppedLanguages: FfiConverterSequenceString.read(from: &buf), 
+                seenLanguages: FfiConverterSequenceString.read(from: &buf), 
+                block: FfiConverterOptionTypeSpiralTranslationBlock.read(from: &buf), 
+                isPrivateCall: FfiConverterBool.read(from: &buf), 
+                canProduceMyLanguage: FfiConverterBool.read(from: &buf), 
+                isLanguageChosen: FfiConverterBool.read(from: &buf), 
+                isOwnTranslating: FfiConverterBool.read(from: &buf), 
+                isAssistantsListRead: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralTranslationInputs, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.ownUserId, into: &buf)
+        FfiConverterString.write(value.myLanguage, into: &buf)
+        FfiConverterSequenceString.write(value.ownAgents, into: &buf)
+        FfiConverterOptionString.write(value.choice, into: &buf)
+        FfiConverterOptionString.write(value.heldLanguage, into: &buf)
+        FfiConverterSequenceString.write(value.stoppedLanguages, into: &buf)
+        FfiConverterSequenceString.write(value.seenLanguages, into: &buf)
+        FfiConverterOptionTypeSpiralTranslationBlock.write(value.block, into: &buf)
+        FfiConverterBool.write(value.isPrivateCall, into: &buf)
+        FfiConverterBool.write(value.canProduceMyLanguage, into: &buf)
+        FfiConverterBool.write(value.isLanguageChosen, into: &buf)
+        FfiConverterBool.write(value.isOwnTranslating, into: &buf)
+        FfiConverterBool.write(value.isAssistantsListRead, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationInputs_lift(_ buf: RustBuffer) throws -> SpiralTranslationInputs {
+    return try FfiConverterTypeSpiralTranslationInputs.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationInputs_lower(_ value: SpiralTranslationInputs) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationInputs.lower(value)
+}
+
+
+/**
+ * A lane the agent airs: `speaker`'s voice into `language` (input `voice`).
+ */
+public struct SpiralTranslationLane: Equatable, Hashable {
+    public var speaker: String
+    public var language: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(speaker: String, language: String) {
+        self.speaker = speaker
+        self.language = language
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralTranslationLane: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationLane: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationLane {
+        return
+            try SpiralTranslationLane(
+                speaker: FfiConverterString.read(from: &buf), 
+                language: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralTranslationLane, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.speaker, into: &buf)
+        FfiConverterString.write(value.language, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationLane_lift(_ buf: RustBuffer) throws -> SpiralTranslationLane {
+    return try FfiConverterTypeSpiralTranslationLane.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationLane_lower(_ value: SpiralTranslationLane) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationLane.lower(value)
+}
+
+
+/**
+ * One language the person can listen to.
+ */
+public struct SpiralTranslationOption: Equatable, Hashable {
+    public var language: String
+    /**
+     * Speakers it covers, of those who don't speak it.
+     */
+    public var covered: UInt32
+    public var needed: UInt32
+    /**
+     * The other assistants producing it, each once.
+     */
+    public var producers: [String]
+    public var producerOwners: [String]
+    public var isYours: Bool
+    /**
+     * Someone else's, not seen yet, not chosen: the button's dot.
+     */
+    public var isNew: Bool
+    public var isPartial: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(language: String, 
+        /**
+         * Speakers it covers, of those who don't speak it.
+         */covered: UInt32, needed: UInt32, 
+        /**
+         * The other assistants producing it, each once.
+         */producers: [String], producerOwners: [String], isYours: Bool, 
+        /**
+         * Someone else's, not seen yet, not chosen: the button's dot.
+         */isNew: Bool, isPartial: Bool) {
+        self.language = language
+        self.covered = covered
+        self.needed = needed
+        self.producers = producers
+        self.producerOwners = producerOwners
+        self.isYours = isYours
+        self.isNew = isNew
+        self.isPartial = isPartial
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralTranslationOption: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationOption: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationOption {
+        return
+            try SpiralTranslationOption(
+                language: FfiConverterString.read(from: &buf), 
+                covered: FfiConverterUInt32.read(from: &buf), 
+                needed: FfiConverterUInt32.read(from: &buf), 
+                producers: FfiConverterSequenceString.read(from: &buf), 
+                producerOwners: FfiConverterSequenceString.read(from: &buf), 
+                isYours: FfiConverterBool.read(from: &buf), 
+                isNew: FfiConverterBool.read(from: &buf), 
+                isPartial: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralTranslationOption, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.language, into: &buf)
+        FfiConverterUInt32.write(value.covered, into: &buf)
+        FfiConverterUInt32.write(value.needed, into: &buf)
+        FfiConverterSequenceString.write(value.producers, into: &buf)
+        FfiConverterSequenceString.write(value.producerOwners, into: &buf)
+        FfiConverterBool.write(value.isYours, into: &buf)
+        FfiConverterBool.write(value.isNew, into: &buf)
+        FfiConverterBool.write(value.isPartial, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationOption_lift(_ buf: RustBuffer) throws -> SpiralTranslationOption {
+    return try FfiConverterTypeSpiralTranslationOption.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationOption_lower(_ value: SpiralTranslationOption) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationOption.lower(value)
+}
+
+
+/**
+ * What my own assistant would add.
+ */
+public struct SpiralTranslationProduction: Equatable, Hashable {
+    /**
+     * Always my language.
+     */
+    public var language: String
+    /**
+     * None: «Translate into …»; some: «Translate the others», these.
+     */
+    public var speakers: [String]?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Always my language.
+         */language: String, 
+        /**
+         * None: «Translate into …»; some: «Translate the others», these.
+         */speakers: [String]?) {
+        self.language = language
+        self.speakers = speakers
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralTranslationProduction: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationProduction: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationProduction {
+        return
+            try SpiralTranslationProduction(
+                language: FfiConverterString.read(from: &buf), 
+                speakers: FfiConverterOptionSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralTranslationProduction, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.language, into: &buf)
+        FfiConverterOptionSequenceString.write(value.speakers, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationProduction_lift(_ buf: RustBuffer) throws -> SpiralTranslationProduction {
+    return try FfiConverterTypeSpiralTranslationProduction.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationProduction_lower(_ value: SpiralTranslationProduction) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationProduction.lower(value)
+}
+
+
+public struct SpiralTranslationRefusal: Equatable, Hashable {
+    public var reason: SpiralTranslationRefusalReason
+    public var pauseUntilEpochMs: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(reason: SpiralTranslationRefusalReason, pauseUntilEpochMs: Int64?) {
+        self.reason = reason
+        self.pauseUntilEpochMs = pauseUntilEpochMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralTranslationRefusal: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationRefusal: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationRefusal {
+        return
+            try SpiralTranslationRefusal(
+                reason: FfiConverterTypeSpiralTranslationRefusalReason.read(from: &buf), 
+                pauseUntilEpochMs: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralTranslationRefusal, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralTranslationRefusalReason.write(value.reason, into: &buf)
+        FfiConverterOptionInt64.write(value.pauseUntilEpochMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationRefusal_lift(_ buf: RustBuffer) throws -> SpiralTranslationRefusal {
+    return try FfiConverterTypeSpiralTranslationRefusal.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationRefusal_lower(_ value: SpiralTranslationRefusal) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationRefusal.lower(value)
+}
+
+
+/**
+ * The call's translation for one person. Given back as input (the capsule,
+ * the hold, the pill), every field is read as it is.
+ */
+public struct SpiralTranslationState: Equatable, Hashable {
+    public var myLanguage: String
+    public var choice: String?
+    public var heldLanguage: String?
+    /**
+     * The call's lanes, first producer wins.
+     */
+    public var lanes: [SpiralCallTranslationLane]
+    /**
+     * Mine first, then by code.
+     */
+    public var options: [SpiralTranslationOption]
+    public var production: SpiralTranslationProduction?
+    public var uncoveredSpeakers: [String]
+    public var ownLanguage: String?
+    public var ownSpeakers: [String]
+    public var speakers: [String]
+    public var speakerLanguages: [String: String]
+    /**
+     * The people I hear translated, with the language.
+     */
+    public var badges: [String: String]
+    public var yourTranslator: SpiralVoiceTranslator?
+    public var listeningLanguage: String?
+    public var hasNewLanguage: Bool
+    public var isButtonVisible: Bool
+    /**
+     * Nobody else is in the call: «Start translation» waits, disabled.
+     */
+    public var isAlone: Bool
+    public var isNothingToTranslate: Bool
+    public var stoppedTracks: [String]
+    public var canContinueStoppedTracks: Bool
+    public var menu: [SpiralTranslateMenuItem]
+    public var block: SpiralTranslationBlock?
+    public var isLanguageChosen: Bool
+    public var isOwnTranslating: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(myLanguage: String, choice: String?, heldLanguage: String?, 
+        /**
+         * The call's lanes, first producer wins.
+         */lanes: [SpiralCallTranslationLane], 
+        /**
+         * Mine first, then by code.
+         */options: [SpiralTranslationOption], production: SpiralTranslationProduction?, uncoveredSpeakers: [String], ownLanguage: String?, ownSpeakers: [String], speakers: [String], speakerLanguages: [String: String], 
+        /**
+         * The people I hear translated, with the language.
+         */badges: [String: String], yourTranslator: SpiralVoiceTranslator?, listeningLanguage: String?, hasNewLanguage: Bool, isButtonVisible: Bool, 
+        /**
+         * Nobody else is in the call: «Start translation» waits, disabled.
+         */isAlone: Bool, isNothingToTranslate: Bool, stoppedTracks: [String], canContinueStoppedTracks: Bool, menu: [SpiralTranslateMenuItem], block: SpiralTranslationBlock?, isLanguageChosen: Bool, isOwnTranslating: Bool) {
+        self.myLanguage = myLanguage
+        self.choice = choice
+        self.heldLanguage = heldLanguage
+        self.lanes = lanes
+        self.options = options
+        self.production = production
+        self.uncoveredSpeakers = uncoveredSpeakers
+        self.ownLanguage = ownLanguage
+        self.ownSpeakers = ownSpeakers
+        self.speakers = speakers
+        self.speakerLanguages = speakerLanguages
+        self.badges = badges
+        self.yourTranslator = yourTranslator
+        self.listeningLanguage = listeningLanguage
+        self.hasNewLanguage = hasNewLanguage
+        self.isButtonVisible = isButtonVisible
+        self.isAlone = isAlone
+        self.isNothingToTranslate = isNothingToTranslate
+        self.stoppedTracks = stoppedTracks
+        self.canContinueStoppedTracks = canContinueStoppedTracks
+        self.menu = menu
+        self.block = block
+        self.isLanguageChosen = isLanguageChosen
+        self.isOwnTranslating = isOwnTranslating
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralTranslationState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationState: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationState {
+        return
+            try SpiralTranslationState(
+                myLanguage: FfiConverterString.read(from: &buf), 
+                choice: FfiConverterOptionString.read(from: &buf), 
+                heldLanguage: FfiConverterOptionString.read(from: &buf), 
+                lanes: FfiConverterSequenceTypeSpiralCallTranslationLane.read(from: &buf), 
+                options: FfiConverterSequenceTypeSpiralTranslationOption.read(from: &buf), 
+                production: FfiConverterOptionTypeSpiralTranslationProduction.read(from: &buf), 
+                uncoveredSpeakers: FfiConverterSequenceString.read(from: &buf), 
+                ownLanguage: FfiConverterOptionString.read(from: &buf), 
+                ownSpeakers: FfiConverterSequenceString.read(from: &buf), 
+                speakers: FfiConverterSequenceString.read(from: &buf), 
+                speakerLanguages: FfiConverterDictionaryStringString.read(from: &buf), 
+                badges: FfiConverterDictionaryStringString.read(from: &buf), 
+                yourTranslator: FfiConverterOptionTypeSpiralVoiceTranslator.read(from: &buf), 
+                listeningLanguage: FfiConverterOptionString.read(from: &buf), 
+                hasNewLanguage: FfiConverterBool.read(from: &buf), 
+                isButtonVisible: FfiConverterBool.read(from: &buf), 
+                isAlone: FfiConverterBool.read(from: &buf), 
+                isNothingToTranslate: FfiConverterBool.read(from: &buf), 
+                stoppedTracks: FfiConverterSequenceString.read(from: &buf), 
+                canContinueStoppedTracks: FfiConverterBool.read(from: &buf), 
+                menu: FfiConverterSequenceTypeSpiralTranslateMenuItem.read(from: &buf), 
+                block: FfiConverterOptionTypeSpiralTranslationBlock.read(from: &buf), 
+                isLanguageChosen: FfiConverterBool.read(from: &buf), 
+                isOwnTranslating: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralTranslationState, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.myLanguage, into: &buf)
+        FfiConverterOptionString.write(value.choice, into: &buf)
+        FfiConverterOptionString.write(value.heldLanguage, into: &buf)
+        FfiConverterSequenceTypeSpiralCallTranslationLane.write(value.lanes, into: &buf)
+        FfiConverterSequenceTypeSpiralTranslationOption.write(value.options, into: &buf)
+        FfiConverterOptionTypeSpiralTranslationProduction.write(value.production, into: &buf)
+        FfiConverterSequenceString.write(value.uncoveredSpeakers, into: &buf)
+        FfiConverterOptionString.write(value.ownLanguage, into: &buf)
+        FfiConverterSequenceString.write(value.ownSpeakers, into: &buf)
+        FfiConverterSequenceString.write(value.speakers, into: &buf)
+        FfiConverterDictionaryStringString.write(value.speakerLanguages, into: &buf)
+        FfiConverterDictionaryStringString.write(value.badges, into: &buf)
+        FfiConverterOptionTypeSpiralVoiceTranslator.write(value.yourTranslator, into: &buf)
+        FfiConverterOptionString.write(value.listeningLanguage, into: &buf)
+        FfiConverterBool.write(value.hasNewLanguage, into: &buf)
+        FfiConverterBool.write(value.isButtonVisible, into: &buf)
+        FfiConverterBool.write(value.isAlone, into: &buf)
+        FfiConverterBool.write(value.isNothingToTranslate, into: &buf)
+        FfiConverterSequenceString.write(value.stoppedTracks, into: &buf)
+        FfiConverterBool.write(value.canContinueStoppedTracks, into: &buf)
+        FfiConverterSequenceTypeSpiralTranslateMenuItem.write(value.menu, into: &buf)
+        FfiConverterOptionTypeSpiralTranslationBlock.write(value.block, into: &buf)
+        FfiConverterBool.write(value.isLanguageChosen, into: &buf)
+        FfiConverterBool.write(value.isOwnTranslating, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationState_lift(_ buf: RustBuffer) throws -> SpiralTranslationState {
+    return try FfiConverterTypeSpiralTranslationState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationState_lower(_ value: SpiralTranslationState) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationState.lower(value)
+}
+
+
+/**
+ * A translation that stopped in this call.
+ */
+public struct SpiralTranslationStop: Equatable, Hashable {
+    /**
+     * Unique in the call.
+     */
+    public var id: UInt64
+    public var language: String
+    public var producer: String
+    public var owner: String?
+    /**
+     * The speakers its lanes carried.
+     */
+    public var speakers: [String]
+    public var reason: SpiralTranslationStopKind
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Unique in the call.
+         */id: UInt64, language: String, producer: String, owner: String?, 
+        /**
+         * The speakers its lanes carried.
+         */speakers: [String], reason: SpiralTranslationStopKind) {
+        self.id = id
+        self.language = language
+        self.producer = producer
+        self.owner = owner
+        self.speakers = speakers
+        self.reason = reason
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralTranslationStop: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationStop: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationStop {
+        return
+            try SpiralTranslationStop(
+                id: FfiConverterUInt64.read(from: &buf), 
+                language: FfiConverterString.read(from: &buf), 
+                producer: FfiConverterString.read(from: &buf), 
+                owner: FfiConverterOptionString.read(from: &buf), 
+                speakers: FfiConverterSequenceString.read(from: &buf), 
+                reason: FfiConverterTypeSpiralTranslationStopKind.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralTranslationStop, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.id, into: &buf)
+        FfiConverterString.write(value.language, into: &buf)
+        FfiConverterString.write(value.producer, into: &buf)
+        FfiConverterOptionString.write(value.owner, into: &buf)
+        FfiConverterSequenceString.write(value.speakers, into: &buf)
+        FfiConverterTypeSpiralTranslationStopKind.write(value.reason, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationStop_lift(_ buf: RustBuffer) throws -> SpiralTranslationStop {
+    return try FfiConverterTypeSpiralTranslationStop.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationStop_lower(_ value: SpiralTranslationStop) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationStop.lower(value)
+}
+
+
+/**
+ * What the stop history remembers; zero and empty are fresh.
+ */
+public struct SpiralTranslationStopMemory: Equatable, Hashable {
+    public var serial: UInt64
+    public var producing: [SpiralProducingAgent]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(serial: UInt64, producing: [SpiralProducingAgent]) {
+        self.serial = serial
+        self.producing = producing
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralTranslationStopMemory: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationStopMemory: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationStopMemory {
+        return
+            try SpiralTranslationStopMemory(
+                serial: FfiConverterUInt64.read(from: &buf), 
+                producing: FfiConverterSequenceTypeSpiralProducingAgent.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralTranslationStopMemory, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.serial, into: &buf)
+        FfiConverterSequenceTypeSpiralProducingAgent.write(value.producing, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationStopMemory_lift(_ buf: RustBuffer) throws -> SpiralTranslationStopMemory {
+    return try FfiConverterTypeSpiralTranslationStopMemory.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationStopMemory_lower(_ value: SpiralTranslationStopMemory) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationStopMemory.lower(value)
+}
+
+
+/**
+ * The stops since the last look.
+ */
+public struct SpiralTranslationStops: Equatable, Hashable {
+    /**
+     * To give back at the next look.
+     */
+    public var memory: SpiralTranslationStopMemory
+    public var newStops: [SpiralTranslationStop]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * To give back at the next look.
+         */memory: SpiralTranslationStopMemory, newStops: [SpiralTranslationStop]) {
+        self.memory = memory
+        self.newStops = newStops
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralTranslationStops: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationStops: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationStops {
+        return
+            try SpiralTranslationStops(
+                memory: FfiConverterTypeSpiralTranslationStopMemory.read(from: &buf), 
+                newStops: FfiConverterSequenceTypeSpiralTranslationStop.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralTranslationStops, into buf: inout [UInt8]) {
+        FfiConverterTypeSpiralTranslationStopMemory.write(value.memory, into: &buf)
+        FfiConverterSequenceTypeSpiralTranslationStop.write(value.newStops, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationStops_lift(_ buf: RustBuffer) throws -> SpiralTranslationStops {
+    return try FfiConverterTypeSpiralTranslationStops.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationStops_lower(_ value: SpiralTranslationStops) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationStops.lower(value)
+}
+
+
+/**
+ * What «Try again» reads of now.
+ */
+public struct SpiralTryAgainFacts: Equatable, Hashable {
+    public var isTranslationOn: Bool
+    public var isSummaryOn: Bool
+    public var isRecordingOn: Bool
+    public var isTalking: Bool
+    /**
+     * R6's `own_language`.
+     */
+    public var ownLanguage: String?
+    public var myLanguage: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(isTranslationOn: Bool, isSummaryOn: Bool, isRecordingOn: Bool, isTalking: Bool, 
+        /**
+         * R6's `own_language`.
+         */ownLanguage: String?, myLanguage: String) {
+        self.isTranslationOn = isTranslationOn
+        self.isSummaryOn = isSummaryOn
+        self.isRecordingOn = isRecordingOn
+        self.isTalking = isTalking
+        self.ownLanguage = ownLanguage
+        self.myLanguage = myLanguage
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralTryAgainFacts: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTryAgainFacts: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTryAgainFacts {
+        return
+            try SpiralTryAgainFacts(
+                isTranslationOn: FfiConverterBool.read(from: &buf), 
+                isSummaryOn: FfiConverterBool.read(from: &buf), 
+                isRecordingOn: FfiConverterBool.read(from: &buf), 
+                isTalking: FfiConverterBool.read(from: &buf), 
+                ownLanguage: FfiConverterOptionString.read(from: &buf), 
+                myLanguage: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralTryAgainFacts, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.isTranslationOn, into: &buf)
+        FfiConverterBool.write(value.isSummaryOn, into: &buf)
+        FfiConverterBool.write(value.isRecordingOn, into: &buf)
+        FfiConverterBool.write(value.isTalking, into: &buf)
+        FfiConverterOptionString.write(value.ownLanguage, into: &buf)
+        FfiConverterString.write(value.myLanguage, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTryAgainFacts_lift(_ buf: RustBuffer) throws -> SpiralTryAgainFacts {
+    return try FfiConverterTypeSpiralTryAgainFacts.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTryAgainFacts_lower(_ value: SpiralTryAgainFacts) -> RustBuffer {
+    return FfiConverterTypeSpiralTryAgainFacts.lower(value)
+}
+
+
+/**
  * What the app does with an answer.
  */
 public struct SpiralVerdict: Equatable, Hashable {
@@ -39717,6 +51255,176 @@ public func FfiConverterTypeSpiralVerdict_lift(_ buf: RustBuffer) throws -> Spir
 #endif
 public func FfiConverterTypeSpiralVerdict_lower(_ value: SpiralVerdict) -> RustBuffer {
     return FfiConverterTypeSpiralVerdict.lower(value)
+}
+
+
+/**
+ * The person the user had verified over whom encryption was refused
+ * (`MatrixRtcJoinError.RingRefused`). Exactly one of the two is filled, and
+ * it names exactly one user: their changed identity, or every device of
+ * theirs that isn't signed. When that user is the user's own, in either
+ * list, it is the own-device case, which has no resolve step. Vectors:
+ * `crates/spiral-platform/tests/vectors/ring-refusal-order.json`.
+ *
+ * Its printed form, and so the form of an error that carries it, gives only
+ * their number: a log line with the error names nobody.
+ */
+public struct SpiralVerifiedUserProblem: Equatable, Hashable, CustomDebugStringConvertible, CustomStringConvertible {
+    /**
+     * The users whose identity changed since they were verified. Resolved
+     * by `Room::withdraw_verification` with these, or by verifying them
+     * again. The user's own ID here has no resolve step: it is the
+     * own-device case, and the app shows no button.
+     */
+    public var changedIdentityUsers: [String]
+    /**
+     * The devices verified users didn't sign, as user ID to device IDs.
+     * Resolved by `Room::ignore_device_trust` with this map. The user's own
+     * ID here has no resolve step: one of their own devices isn't verified,
+     * and the app shows no button, as accepting it would accept an unknown
+     * login for good.
+     */
+    public var unsignedDevices: [String: [String]]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The users whose identity changed since they were verified. Resolved
+         * by `Room::withdraw_verification` with these, or by verifying them
+         * again. The user's own ID here has no resolve step: it is the
+         * own-device case, and the app shows no button.
+         */changedIdentityUsers: [String], 
+        /**
+         * The devices verified users didn't sign, as user ID to device IDs.
+         * Resolved by `Room::ignore_device_trust` with this map. The user's own
+         * ID here has no resolve step: one of their own devices isn't verified,
+         * and the app shows no button, as accepting it would accept an unknown
+         * login for good.
+         */unsignedDevices: [String: [String]]) {
+        self.changedIdentityUsers = changedIdentityUsers
+        self.unsignedDevices = unsignedDevices
+    }
+
+    
+
+    
+// The local Rust `Debug` implementation.
+public var debugDescription: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralverifieduserproblem_uniffi_trait_debug(
+            FfiConverterTypeSpiralVerifiedUserProblem_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+// The local Rust `Display` implementation.
+public var description: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralverifieduserproblem_uniffi_trait_display(
+            FfiConverterTypeSpiralVerifiedUserProblem_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+}
+
+#if compiler(>=6)
+extension SpiralVerifiedUserProblem: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralVerifiedUserProblem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralVerifiedUserProblem {
+        return
+            try SpiralVerifiedUserProblem(
+                changedIdentityUsers: FfiConverterSequenceString.read(from: &buf), 
+                unsignedDevices: FfiConverterDictionaryStringSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralVerifiedUserProblem, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.changedIdentityUsers, into: &buf)
+        FfiConverterDictionaryStringSequenceString.write(value.unsignedDevices, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralVerifiedUserProblem_lift(_ buf: RustBuffer) throws -> SpiralVerifiedUserProblem {
+    return try FfiConverterTypeSpiralVerifiedUserProblem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralVerifiedUserProblem_lower(_ value: SpiralVerifiedUserProblem) -> RustBuffer {
+    return FfiConverterTypeSpiralVerifiedUserProblem.lower(value)
+}
+
+
+/**
+ * Someone else's assistant with a lane of my voice.
+ */
+public struct SpiralVoiceTranslator: Equatable, Hashable {
+    public var agent: String
+    public var owner: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(agent: String, owner: String?) {
+        self.agent = agent
+        self.owner = owner
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpiralVoiceTranslator: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralVoiceTranslator: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralVoiceTranslator {
+        return
+            try SpiralVoiceTranslator(
+                agent: FfiConverterString.read(from: &buf), 
+                owner: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpiralVoiceTranslator, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.agent, into: &buf)
+        FfiConverterOptionString.write(value.owner, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralVoiceTranslator_lift(_ buf: RustBuffer) throws -> SpiralVoiceTranslator {
+    return try FfiConverterTypeSpiralVoiceTranslator.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralVoiceTranslator_lower(_ value: SpiralVoiceTranslator) -> RustBuffer {
+    return FfiConverterTypeSpiralVoiceTranslator.lower(value)
 }
 
 
@@ -39877,8 +51585,8 @@ public func FfiConverterTypeSpiralWriteSummary_lower(_ value: SpiralWriteSummary
  */
 public struct StartDehydratedDevicesSettings: Equatable, Hashable {
     /**
-     * Force generation of a fresh random pickle key on start, replacing any
-     * existing entry in Secret Storage and the local cache.
+     * Force generation of a fresh random dehydration key on start, replacing
+     * any existing entry in Secret Storage and the local cache.
      */
     public var createNewKey: Bool
     /**
@@ -39887,7 +51595,7 @@ public struct StartDehydratedDevicesSettings: Equatable, Hashable {
      */
     public var rehydrate: Bool
     /**
-     * If `true`, the call becomes a no-op when no pickle key is cached
+     * If `true`, the call becomes a no-op when no dehydration key is cached
      * locally.
      */
     public var onlyIfKeyCached: Bool
@@ -39896,15 +51604,15 @@ public struct StartDehydratedDevicesSettings: Equatable, Hashable {
     // declare one manually.
     public init(
         /**
-         * Force generation of a fresh random pickle key on start, replacing any
-         * existing entry in Secret Storage and the local cache.
+         * Force generation of a fresh random dehydration key on start, replacing
+         * any existing entry in Secret Storage and the local cache.
          */createNewKey: Bool = false, 
         /**
          * Whether to attempt to rehydrate the existing dehydrated device, if any,
          * before creating the next one.
          */rehydrate: Bool = true, 
         /**
-         * If `true`, the call becomes a no-op when no pickle key is cached
+         * If `true`, the call becomes a no-op when no dehydration key is cached
          * locally.
          */onlyIfKeyCached: Bool = false) {
         self.createNewKey = createNewKey
@@ -42765,6 +54473,17 @@ public struct WidgetCapabilities: Equatable, Hashable {
      * session over to the homeserver (MSC4533).
      */
     public var rtcLivekitDelegateDelayedLeave: Bool
+    /**
+     * This allows the widget to send sticky events (MSC4354) of the types it
+     * may send, as per MSC4407.
+     */
+    public var sendStickyEvent: Bool
+    /**
+     * This allows the widget to receive the live sticky events (MSC4354) of
+     * the types it may read when its capabilities are negotiated, as per
+     * MSC4407.
+     */
+    public var receiveStickyEvent: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -42802,7 +54521,16 @@ public struct WidgetCapabilities: Equatable, Hashable {
         /**
          * This allows the widget to hand the delayed leave event of a MatrixRTC
          * session over to the homeserver (MSC4533).
-         */rtcLivekitDelegateDelayedLeave: Bool) {
+         */rtcLivekitDelegateDelayedLeave: Bool, 
+        /**
+         * This allows the widget to send sticky events (MSC4354) of the types it
+         * may send, as per MSC4407.
+         */sendStickyEvent: Bool, 
+        /**
+         * This allows the widget to receive the live sticky events (MSC4354) of
+         * the types it may read when its capabilities are negotiated, as per
+         * MSC4407.
+         */receiveStickyEvent: Bool) {
         self.read = read
         self.send = send
         self.requiresClient = requiresClient
@@ -42812,6 +54540,8 @@ public struct WidgetCapabilities: Equatable, Hashable {
         self.rtcTransports = rtcTransports
         self.rtcLivekitGetToken = rtcLivekitGetToken
         self.rtcLivekitDelegateDelayedLeave = rtcLivekitDelegateDelayedLeave
+        self.sendStickyEvent = sendStickyEvent
+        self.receiveStickyEvent = receiveStickyEvent
     }
 
     
@@ -42838,7 +54568,9 @@ public struct FfiConverterTypeWidgetCapabilities: FfiConverterRustBuffer {
                 downloadFiles: FfiConverterBool.read(from: &buf), 
                 rtcTransports: FfiConverterBool.read(from: &buf), 
                 rtcLivekitGetToken: FfiConverterBool.read(from: &buf), 
-                rtcLivekitDelegateDelayedLeave: FfiConverterBool.read(from: &buf)
+                rtcLivekitDelegateDelayedLeave: FfiConverterBool.read(from: &buf), 
+                sendStickyEvent: FfiConverterBool.read(from: &buf), 
+                receiveStickyEvent: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -42852,6 +54584,8 @@ public struct FfiConverterTypeWidgetCapabilities: FfiConverterRustBuffer {
         FfiConverterBool.write(value.rtcTransports, into: &buf)
         FfiConverterBool.write(value.rtcLivekitGetToken, into: &buf)
         FfiConverterBool.write(value.rtcLivekitDelegateDelayedLeave, into: &buf)
+        FfiConverterBool.write(value.sendStickyEvent, into: &buf)
+        FfiConverterBool.write(value.receiveStickyEvent, into: &buf)
     }
 }
 
@@ -44935,7 +56669,7 @@ enum DehydratedDeviceError: Swift.Error, Equatable, Hashable, Foundation.Localiz
     case NotLoggedIn(message: String)
     
     /**
-     * The supplied base64-encoded pickle key did not decode to 32 bytes.
+     * The supplied base64-encoded dehydration key did not decode to 32 bytes.
      */
     case InvalidPickleKey(message: String)
     
@@ -45060,7 +56794,7 @@ public enum DehydratedDeviceEvent: Equatable, Hashable {
      */
     case deleted
     /**
-     * A pickle key was cached in the local crypto store.
+     * A dehydration key was cached in the local crypto store.
      */
     case keyCached
     /**
@@ -47740,6 +59474,126 @@ public func FfiConverterTypeHistoryVisibility_lower(_ value: HistoryVisibility) 
 
 
 public 
+enum HttpClientError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    case FailedToFormatCertificate(derError: String, pemError: String
+    )
+    case HttpClientCreation(error: String
+    )
+    case GetUrl(msg: String, 
+        /**
+         * The HTTP status code of the response, if the server responded with
+         * an error. `None` if the request failed before getting a response.
+         */statusCode: UInt16?, 
+        /**
+         * The body of the response, if the server responded with an error.
+         */details: String?
+    )
+    case FailedToFormatUrl(url: String, msg: String
+    )
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension HttpClientError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHttpClientError: FfiConverterRustBuffer {
+    typealias SwiftType = HttpClientError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HttpClientError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .FailedToFormatCertificate(
+            derError: try FfiConverterString.read(from: &buf), 
+            pemError: try FfiConverterString.read(from: &buf)
+            )
+        case 2: return .HttpClientCreation(
+            error: try FfiConverterString.read(from: &buf)
+            )
+        case 3: return .GetUrl(
+            msg: try FfiConverterString.read(from: &buf), 
+            statusCode: try FfiConverterOptionUInt16.read(from: &buf), 
+            details: try FfiConverterOptionString.read(from: &buf)
+            )
+        case 4: return .FailedToFormatUrl(
+            url: try FfiConverterString.read(from: &buf), 
+            msg: try FfiConverterString.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: HttpClientError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case let .FailedToFormatCertificate(derError,pemError):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(derError, into: &buf)
+            FfiConverterString.write(pemError, into: &buf)
+            
+        
+        case let .HttpClientCreation(error):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(error, into: &buf)
+            
+        
+        case let .GetUrl(msg,statusCode,details):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(msg, into: &buf)
+            FfiConverterOptionUInt16.write(statusCode, into: &buf)
+            FfiConverterOptionString.write(details, into: &buf)
+            
+        
+        case let .FailedToFormatUrl(url,msg):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(url, into: &buf)
+            FfiConverterString.write(msg, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHttpClientError_lift(_ buf: RustBuffer) throws -> HttpClientError {
+    return try FfiConverterTypeHttpClientError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHttpClientError_lower(_ value: HttpClientError) -> RustBuffer {
+    return FfiConverterTypeHttpClientError.lower(value)
+}
+
+
+public 
 enum HumanQrGrantLoginError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
     
@@ -48174,6 +60028,133 @@ public func FfiConverterTypeIncludeThreads_lift(_ buf: RustBuffer) throws -> Inc
 #endif
 public func FfiConverterTypeIncludeThreads_lower(_ value: IncludeThreads) -> RustBuffer {
     return FfiConverterTypeIncludeThreads.lower(value)
+}
+
+
+
+/**
+ * Where a draft's code is.
+ */
+
+public enum InteractiveDraftSource: Equatable, Hashable, CustomDebugStringConvertible, CustomStringConvertible {
+    
+    /**
+     * In the event itself, as agents wrote it before 1.0.5; the threads made
+     * then keep such drafts. Publish it by packing it
+     * (`spiral_post_pack(manifest_json, "app.jsx", source)`).
+     */
+    case inline(
+        /**
+         * The manifest exactly as the agent serialised it, carried in the
+         * event as a string: re-serialised it would pack to another digest
+         * than the agent's.
+         */manifestJson: String, source: String, 
+        /**
+         * The digest the agent claims for that packing, as written.
+         */sha256: String
+    )
+    /**
+     * In an encrypted file: the packed container, its manifest inside. Read
+     * it with `Client::spiral_post_artifact_fetch`, open it under `sha256`
+     * (`spiral_post_open`) to preview it, and publish those very bytes
+     * (`spiral_post_from_draft`).
+     */
+    case file(
+        /**
+         * The `EncryptedFile` as JSON; `MediaSource::from_json` takes it as
+         * `{"file": …}`, and never refuses it.
+         */fileJson: String, 
+        /**
+         * The digest the agent claims for the container, 64 lowercase hex
+         * digits.
+         */sha256: String
+    )
+
+
+
+
+
+// The local Rust `Debug` implementation.
+public var debugDescription: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_interactivedraftsource_uniffi_trait_debug(
+            FfiConverterTypeInteractiveDraftSource_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+// The local Rust `Display` implementation.
+public var description: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_interactivedraftsource_uniffi_trait_display(
+            FfiConverterTypeInteractiveDraftSource_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+}
+
+#if compiler(>=6)
+extension InteractiveDraftSource: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeInteractiveDraftSource: FfiConverterRustBuffer {
+    typealias SwiftType = InteractiveDraftSource
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> InteractiveDraftSource {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .inline(manifestJson: try FfiConverterString.read(from: &buf), source: try FfiConverterString.read(from: &buf), sha256: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .file(fileJson: try FfiConverterString.read(from: &buf), sha256: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: InteractiveDraftSource, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .inline(manifestJson,source,sha256):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(manifestJson, into: &buf)
+            FfiConverterString.write(source, into: &buf)
+            FfiConverterString.write(sha256, into: &buf)
+            
+        
+        case let .file(fileJson,sha256):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(fileJson, into: &buf)
+            FfiConverterString.write(sha256, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeInteractiveDraftSource_lift(_ buf: RustBuffer) throws -> InteractiveDraftSource {
+    return try FfiConverterTypeInteractiveDraftSource.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeInteractiveDraftSource_lower(_ value: InteractiveDraftSource) -> RustBuffer {
+    return FfiConverterTypeInteractiveDraftSource.lower(value)
 }
 
 
@@ -48732,7 +60713,7 @@ public enum LatestEventValue {
     case none
     case remote(timestamp: Timestamp, sender: String, isOwn: Bool, profile: ProfileDetails, content: TimelineItemContent
     )
-    case remoteInvite(timestamp: Timestamp, inviter: String?, inviterProfile: ProfileDetails
+    case remoteInvite(inviter: String?, inviterProfile: ProfileDetails
     )
     case local(timestamp: Timestamp, sender: String, profile: ProfileDetails, content: TimelineItemContent, state: LatestEventValueLocalState
     )
@@ -48762,7 +60743,7 @@ public struct FfiConverterTypeLatestEventValue: FfiConverterRustBuffer {
         case 2: return .remote(timestamp: try FfiConverterTypeTimestamp.read(from: &buf), sender: try FfiConverterString.read(from: &buf), isOwn: try FfiConverterBool.read(from: &buf), profile: try FfiConverterTypeProfileDetails.read(from: &buf), content: try FfiConverterTypeTimelineItemContent.read(from: &buf)
         )
         
-        case 3: return .remoteInvite(timestamp: try FfiConverterTypeTimestamp.read(from: &buf), inviter: try FfiConverterOptionString.read(from: &buf), inviterProfile: try FfiConverterTypeProfileDetails.read(from: &buf)
+        case 3: return .remoteInvite(inviter: try FfiConverterOptionString.read(from: &buf), inviterProfile: try FfiConverterTypeProfileDetails.read(from: &buf)
         )
         
         case 4: return .local(timestamp: try FfiConverterTypeTimestamp.read(from: &buf), sender: try FfiConverterString.read(from: &buf), profile: try FfiConverterTypeProfileDetails.read(from: &buf), content: try FfiConverterTypeTimelineItemContent.read(from: &buf), state: try FfiConverterTypeLatestEventValueLocalState.read(from: &buf)
@@ -48789,9 +60770,8 @@ public struct FfiConverterTypeLatestEventValue: FfiConverterRustBuffer {
             FfiConverterTypeTimelineItemContent.write(content, into: &buf)
             
         
-        case let .remoteInvite(timestamp,inviter,inviterProfile):
+        case let .remoteInvite(inviter,inviterProfile):
             writeInt(&buf, Int32(3))
-            FfiConverterTypeTimestamp.write(timestamp, into: &buf)
             FfiConverterOptionString.write(inviter, into: &buf)
             FfiConverterTypeProfileDetails.write(inviterProfile, into: &buf)
             
@@ -49399,6 +61379,31 @@ enum MatrixRtcJoinError: Swift.Error, Equatable, Hashable, Foundation.LocalizedE
      */
     case TimedOut
     /**
+     * Encrypting the ring was refused over a person the user had verified:
+     * their identity changed, or they have a device they didn't sign.
+     * Nobody was rung, not even the group's other members, and the
+     * membership published for the ring is withdrawn.
+     *
+     * `problem` names one person, chosen by the SDK so that both apps name
+     * the same one: the user's own device (or own identity) first of all,
+     * then a changed identity before an unsigned device, then the smallest
+     * user ID. Once it is resolved, join again: the next try names the next
+     * person, if any. Logging or printing this error gives no IDs.
+     */
+    case RingRefused(problem: SpiralVerifiedUserProblem
+    )
+    /**
+     * The ring could not be encrypted for any other reason: the room's key
+     * was not shared with its members' devices (a request for it failed, or
+     * it took longer than the ring's 8 s), or this device may not encrypt
+     * until the user verifies it. Nobody was rung, and the membership
+     * published for the ring is withdrawn.
+     *
+     * A member's device the key can't reach is not this, when the rest of
+     * the share goes through: the ring goes out and the join succeeds.
+     */
+    case RingKeyShareFailed
+    /**
      * Any other failure, with the same withdrawal. A ring request that
      * failed or didn't answer within its 8 s is one of these: it may have
      * rung.
@@ -49436,7 +61441,11 @@ public struct FfiConverterTypeMatrixRtcJoinError: FfiConverterRustBuffer {
         
         case 1: return .MembersUnavailable
         case 2: return .TimedOut
-        case 3: return .Client(
+        case 3: return .RingRefused(
+            problem: try FfiConverterTypeSpiralVerifiedUserProblem.read(from: &buf)
+            )
+        case 4: return .RingKeyShareFailed
+        case 5: return .Client(
             source: try FfiConverterTypeClientError.read(from: &buf)
             )
 
@@ -49459,8 +61468,17 @@ public struct FfiConverterTypeMatrixRtcJoinError: FfiConverterRustBuffer {
             writeInt(&buf, Int32(2))
         
         
-        case let .Client(source):
+        case let .RingRefused(problem):
             writeInt(&buf, Int32(3))
+            FfiConverterTypeSpiralVerifiedUserProblem.write(problem, into: &buf)
+            
+        
+        case .RingKeyShareFailed:
+            writeInt(&buf, Int32(4))
+        
+        
+        case let .Client(source):
+            writeInt(&buf, Int32(5))
             FfiConverterTypeClientError.write(source, into: &buf)
             
         }
@@ -53723,7 +65741,7 @@ public func FfiConverterTypeReceiptThread_lower(_ value: ReceiptThread) -> RustB
 
 
 /**
- * A [`TimelineItem`](super::TimelineItem) that doesn't correspond to an event.
+ * A [`TimelineItem`] that doesn't correspond to an event.
  */
 
 public enum ReceiptType: Equatable, Hashable {
@@ -56402,20 +68420,30 @@ public func FfiConverterTypeRtcNotificationType_lower(_ value: RtcNotificationTy
 public enum RtcTransport: Equatable, Hashable {
     
     /**
-     * A LiveKit RTC transport.
-     *
-     * This covers both the `m.livekit` transport type and the legacy `livekit`
-     * type used by implementations of earlier versions of MSC4195.
+     * A LiveKit RTC transport with the `m.livekit` type, as defined in the
+     * merged state of MSC4195.
      */
     case liveKit(
+        /**
+         * The WebSocket URL of the LiveKit SFU.
+         */url: String, 
+        /**
+         * The URL of the LiveKit JWT service.
+         *
+         * Deprecated in favor of `url`. Should only be used when backwards
+         * compatibility with older versions of MSC4195 is required.
+         */serviceUrl: String?
+    )
+    /**
+     * A LiveKit RTC transport with the legacy `livekit` type, used by
+     * implementations of earlier versions of MSC4195.
+     */
+    case legacyLiveKit(
         /**
          * The WebSocket URL of the LiveKit SFU.
          */url: String?, 
         /**
          * The URL of the LiveKit JWT service.
-         *
-         * Deprecated in favor of `url`. Should only be used when backwards
-         * compatibility with older versions of MSC4195 is required
          */serviceUrl: String?
     )
     /**
@@ -56452,10 +68480,13 @@ public struct FfiConverterTypeRtcTransport: FfiConverterRustBuffer {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
-        case 1: return .liveKit(url: try FfiConverterOptionString.read(from: &buf), serviceUrl: try FfiConverterOptionString.read(from: &buf)
+        case 1: return .liveKit(url: try FfiConverterString.read(from: &buf), serviceUrl: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 2: return .custom(transportType: try FfiConverterString.read(from: &buf), data: try FfiConverterString.read(from: &buf)
+        case 2: return .legacyLiveKit(url: try FfiConverterOptionString.read(from: &buf), serviceUrl: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 3: return .custom(transportType: try FfiConverterString.read(from: &buf), data: try FfiConverterString.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -56468,12 +68499,18 @@ public struct FfiConverterTypeRtcTransport: FfiConverterRustBuffer {
         
         case let .liveKit(url,serviceUrl):
             writeInt(&buf, Int32(1))
+            FfiConverterString.write(url, into: &buf)
+            FfiConverterOptionString.write(serviceUrl, into: &buf)
+            
+        
+        case let .legacyLiveKit(url,serviceUrl):
+            writeInt(&buf, Int32(2))
             FfiConverterOptionString.write(url, into: &buf)
             FfiConverterOptionString.write(serviceUrl, into: &buf)
             
         
         case let .custom(transportType,data):
-            writeInt(&buf, Int32(2))
+            writeInt(&buf, Int32(3))
             FfiConverterString.write(transportType, into: &buf)
             FfiConverterString.write(data, into: &buf)
             
@@ -57178,7 +69215,8 @@ public func FfiConverterTypeShieldState_lower(_ value: ShieldState) -> RustBuffe
 public enum SlidingSyncVersion: Equatable, Hashable {
     
     case none
-    case native
+    case unstable
+    case stable
 
 
 
@@ -57202,7 +69240,9 @@ public struct FfiConverterTypeSlidingSyncVersion: FfiConverterRustBuffer {
         
         case 1: return .none
         
-        case 2: return .native
+        case 2: return .unstable
+        
+        case 3: return .stable
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -57216,8 +69256,12 @@ public struct FfiConverterTypeSlidingSyncVersion: FfiConverterRustBuffer {
             writeInt(&buf, Int32(1))
         
         
-        case .native:
+        case .unstable:
             writeInt(&buf, Int32(2))
+        
+        
+        case .stable:
+            writeInt(&buf, Int32(3))
         
         }
     }
@@ -57244,8 +69288,11 @@ public func FfiConverterTypeSlidingSyncVersion_lower(_ value: SlidingSyncVersion
 public enum SlidingSyncVersionBuilder: Equatable, Hashable {
     
     case none
-    case native
-    case discoverNative
+    case unstable
+    case stable
+    case discoverUnstable
+    case discoverStable
+    case discover
 
 
 
@@ -57269,9 +69316,15 @@ public struct FfiConverterTypeSlidingSyncVersionBuilder: FfiConverterRustBuffer 
         
         case 1: return .none
         
-        case 2: return .native
+        case 2: return .unstable
         
-        case 3: return .discoverNative
+        case 3: return .stable
+        
+        case 4: return .discoverUnstable
+        
+        case 5: return .discoverStable
+        
+        case 6: return .discover
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -57285,12 +69338,24 @@ public struct FfiConverterTypeSlidingSyncVersionBuilder: FfiConverterRustBuffer 
             writeInt(&buf, Int32(1))
         
         
-        case .native:
+        case .unstable:
             writeInt(&buf, Int32(2))
         
         
-        case .discoverNative:
+        case .stable:
             writeInt(&buf, Int32(3))
+        
+        
+        case .discoverUnstable:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .discoverStable:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .discover:
+            writeInt(&buf, Int32(6))
         
         }
     }
@@ -57624,6 +69689,3247 @@ public func FfiConverterTypeSpaceListUpdate_lower(_ value: SpaceListUpdate) -> R
 
 
 /**
+ * Who an account of our own server is.
+ */
+
+public enum SpiralAccountKind: Equatable, Hashable {
+    
+    /**
+     * A person; also anyone of another server, and an ID that isn't one.
+     */
+    case person
+    /**
+     * A personal assistant, `assistant-*`.
+     */
+    case assistant
+    /**
+     * A company's agent or the platform's own sender, `agent-*`.
+     */
+    case agent
+    /**
+     * A bridge's bot (Telegram, WhatsApp, Instagram), or the puppet of a
+     * person behind it.
+     */
+    case bridge
+    /**
+     * A service account: a localpart that starts with `_`, or Spiral's
+     * official feed account.
+     */
+    case service
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAccountKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAccountKind: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAccountKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAccountKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .person
+        
+        case 2: return .assistant
+        
+        case 3: return .agent
+        
+        case 4: return .bridge
+        
+        case 5: return .service
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAccountKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .person:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .assistant:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .agent:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .bridge:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .service:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAccountKind_lift(_ buf: RustBuffer) throws -> SpiralAccountKind {
+    return try FfiConverterTypeSpiralAccountKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAccountKind_lower(_ value: SpiralAccountKind) -> RustBuffer {
+    return FfiConverterTypeSpiralAccountKind.lower(value)
+}
+
+
+
+/**
+ * What the store said of the person's age. `NotAsked`: it wasn't asked since
+ * the last call. `Shared` takes both bounds as the store gave them: a minor on
+ * iPhone has no lower one. A range that says nothing of the person or makes no
+ * sense counts as `Error`. An app never logs it.
+ */
+
+public enum SpiralAgeAnswer: Equatable, Hashable {
+    
+    case notAsked
+    case shared(lowerBound: Int32?, upperBound: Int32?
+    )
+    case notShared
+    case verificationNeeded
+    case error
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgeAnswer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgeAnswer: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgeAnswer
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgeAnswer {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .notAsked
+        
+        case 2: return .shared(lowerBound: try FfiConverterOptionInt32.read(from: &buf), upperBound: try FfiConverterOptionInt32.read(from: &buf)
+        )
+        
+        case 3: return .notShared
+        
+        case 4: return .verificationNeeded
+        
+        case 5: return .error
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgeAnswer, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .notAsked:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .shared(lowerBound,upperBound):
+            writeInt(&buf, Int32(2))
+            FfiConverterOptionInt32.write(lowerBound, into: &buf)
+            FfiConverterOptionInt32.write(upperBound, into: &buf)
+            
+        
+        case .notShared:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .verificationNeeded:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .error:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgeAnswer_lift(_ buf: RustBuffer) throws -> SpiralAgeAnswer {
+    return try FfiConverterTypeSpiralAgeAnswer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgeAnswer_lower(_ value: SpiralAgeAnswer) -> RustBuffer {
+    return FfiConverterTypeSpiralAgeAnswer.lower(value)
+}
+
+
+
+/**
+ * Why the app is closed.
+ */
+
+public enum SpiralAgeClosedReason: Equatable, Hashable {
+    
+    case refused
+    case notShared
+    case verificationNeeded
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgeClosedReason: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgeClosedReason: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgeClosedReason
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgeClosedReason {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .refused
+        
+        case 2: return .notShared
+        
+        case 3: return .verificationNeeded
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgeClosedReason, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .refused:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .notShared:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .verificationNeeded:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgeClosedReason_lift(_ buf: RustBuffer) throws -> SpiralAgeClosedReason {
+    return try FfiConverterTypeSpiralAgeClosedReason.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgeClosedReason_lower(_ value: SpiralAgeClosedReason) -> RustBuffer {
+    return FfiConverterTypeSpiralAgeClosedReason.lower(value)
+}
+
+
+
+/**
+ * What the app draws.
+ */
+
+public enum SpiralAgeDecision: Equatable, Hashable {
+    
+    /**
+     * The app is open.
+     */
+    case allow
+    /**
+     * The app is open though the age isn't known, or is due for a new check.
+     */
+    case allowForNow
+    /**
+     * Closed until the range is shared.
+     */
+    case askToShare
+    /**
+     * Closed until the store verifies the age.
+     */
+    case askToVerify
+    /**
+     * No account is created before the store answers: «Try again».
+     */
+    case askToTryAgain
+    /**
+     * Closed: the person isn't an adult.
+     */
+    case refuse
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgeDecision: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgeDecision: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgeDecision
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgeDecision {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .allow
+        
+        case 2: return .allowForNow
+        
+        case 3: return .askToShare
+        
+        case 4: return .askToVerify
+        
+        case 5: return .askToTryAgain
+        
+        case 6: return .refuse
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgeDecision, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .allow:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .allowForNow:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .askToShare:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .askToVerify:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .askToTryAgain:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .refuse:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgeDecision_lift(_ buf: RustBuffer) throws -> SpiralAgeDecision {
+    return try FfiConverterTypeSpiralAgeDecision.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgeDecision_lower(_ value: SpiralAgeDecision) -> RustBuffer {
+    return FfiConverterTypeSpiralAgeDecision.lower(value)
+}
+
+
+
+/**
+ * Whether a law on app stores and age applies to the person, as the store
+ * says. `Unknown`: an error, no network, no such question on this system, an
+ * app that came from elsewhere.
+ */
+
+public enum SpiralAgeLaw: Equatable, Hashable {
+    
+    case applies
+    case doesNotApply
+    case unknown
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgeLaw: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgeLaw: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgeLaw
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgeLaw {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .applies
+        
+        case 2: return .doesNotApply
+        
+        case 3: return .unknown
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgeLaw, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .applies:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .doesNotApply:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .unknown:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgeLaw_lift(_ buf: RustBuffer) throws -> SpiralAgeLaw {
+    return try FfiConverterTypeSpiralAgeLaw.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgeLaw_lower(_ value: SpiralAgeLaw) -> RustBuffer {
+    return FfiConverterTypeSpiralAgeLaw.lower(value)
+}
+
+
+
+/**
+ * What the phone keeps, one for all its accounts, and nothing else.
+ */
+
+public enum SpiralAgeRecord: Equatable, Hashable {
+    
+    /**
+     * The store said on this day, in whole UTC days since 1 January 1970,
+     * that the person is an adult, under this `SpiralAgeCheck.revision`.
+     */
+    case adult(checkedOn: UInt32, revision: UInt32
+    )
+    /**
+     * The app is closed.
+     */
+    case closed(reason: SpiralAgeClosedReason
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgeRecord: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgeRecord: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgeRecord
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgeRecord {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .adult(checkedOn: try FfiConverterUInt32.read(from: &buf), revision: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 2: return .closed(reason: try FfiConverterTypeSpiralAgeClosedReason.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgeRecord, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .adult(checkedOn,revision):
+            writeInt(&buf, Int32(1))
+            FfiConverterUInt32.write(checkedOn, into: &buf)
+            FfiConverterUInt32.write(revision, into: &buf)
+            
+        
+        case let .closed(reason):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeSpiralAgeClosedReason.write(reason, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgeRecord_lift(_ buf: RustBuffer) throws -> SpiralAgeRecord {
+    return try FfiConverterTypeSpiralAgeRecord.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgeRecord_lower(_ value: SpiralAgeRecord) -> RustBuffer {
+    return FfiConverterTypeSpiralAgeRecord.lower(value)
+}
+
+
+
+/**
+ * What the person is doing. `SignIn` is before a sign-in; there is no second
+ * check after it, not even when it made a new account, and an error leaves the
+ * check due at the next launch. `SignedIn` opens the app, or returns to it,
+ * with an account on the phone.
+ */
+
+public enum SpiralAgeSituation: Equatable, Hashable {
+    
+    case createAccount
+    case signIn
+    case signedIn
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgeSituation: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgeSituation: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgeSituation
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgeSituation {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .createAccount
+        
+        case 2: return .signIn
+        
+        case 3: return .signedIn
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgeSituation, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .createAccount:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .signIn:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .signedIn:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgeSituation_lift(_ buf: RustBuffer) throws -> SpiralAgeSituation {
+    return try FfiConverterTypeSpiralAgeSituation.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgeSituation_lower(_ value: SpiralAgeSituation) -> RustBuffer {
+    return FfiConverterTypeSpiralAgeSituation.lower(value)
+}
+
+
+
+/**
+ * What an agent puts on the air while it speaks.
+ */
+
+public enum SpiralAgentAiring: Equatable, Hashable {
+    
+    case translation(languages: [String]
+    )
+    case conversation
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentAiring: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentAiring: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentAiring
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentAiring {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .translation(languages: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        case 2: return .conversation
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentAiring, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .translation(languages):
+            writeInt(&buf, Int32(1))
+            FfiConverterSequenceString.write(languages, into: &buf)
+            
+        
+        case .conversation:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentAiring_lift(_ buf: RustBuffer) throws -> SpiralAgentAiring {
+    return try FfiConverterTypeSpiralAgentAiring.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentAiring_lower(_ value: SpiralAgentAiring) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentAiring.lower(value)
+}
+
+
+
+/**
+ * The runtime's call gate.
+ */
+
+public enum SpiralAgentCallGate: Equatable, Hashable {
+    
+    case live
+    /**
+     * Ringing, or fewer people than it needs: it captures nothing.
+     */
+    case waiting
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentCallGate: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCallGate: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCallGate
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCallGate {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .live
+        
+        case 2: return .waiting
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentCallGate, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .live:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .waiting:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCallGate_lift(_ buf: RustBuffer) throws -> SpiralAgentCallGate {
+    return try FfiConverterTypeSpiralAgentCallGate.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCallGate_lower(_ value: SpiralAgentCallGate) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCallGate.lower(value)
+}
+
+
+
+/**
+ * An action, for its spinner and its end.
+ */
+
+public enum SpiralAgentCenterAction: Equatable, Hashable {
+    
+    case reload
+    case joinChecks
+    case attach(agentId: String
+    )
+    case remove(sessionId: String
+    )
+    case resume(agentId: String
+    )
+    case removeFromChat(agentMxid: String
+    )
+    case `switch`(sessionId: String, control: SpiralVoiceSwitch
+    )
+    case translation(sessionId: String
+    )
+    case pocketSwitch(sessionId: String
+    )
+    /**
+     * «Undo» of the chat's «Call translation», from the tap to the end of its
+     * write.
+     */
+    case undoChatTranslation(agentMxid: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterAction: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterAction: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterAction
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterAction {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .reload
+        
+        case 2: return .joinChecks
+        
+        case 3: return .attach(agentId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .remove(sessionId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .resume(agentId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 6: return .removeFromChat(agentMxid: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 7: return .`switch`(sessionId: try FfiConverterString.read(from: &buf), control: try FfiConverterTypeSpiralVoiceSwitch.read(from: &buf)
+        )
+        
+        case 8: return .translation(sessionId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 9: return .pocketSwitch(sessionId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 10: return .undoChatTranslation(agentMxid: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentCenterAction, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .reload:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .joinChecks:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .attach(agentId):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(agentId, into: &buf)
+            
+        
+        case let .remove(sessionId):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(sessionId, into: &buf)
+            
+        
+        case let .resume(agentId):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(agentId, into: &buf)
+            
+        
+        case let .removeFromChat(agentMxid):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(agentMxid, into: &buf)
+            
+        
+        case let .`switch`(sessionId,control):
+            writeInt(&buf, Int32(7))
+            FfiConverterString.write(sessionId, into: &buf)
+            FfiConverterTypeSpiralVoiceSwitch.write(control, into: &buf)
+            
+        
+        case let .translation(sessionId):
+            writeInt(&buf, Int32(8))
+            FfiConverterString.write(sessionId, into: &buf)
+            
+        
+        case let .pocketSwitch(sessionId):
+            writeInt(&buf, Int32(9))
+            FfiConverterString.write(sessionId, into: &buf)
+            
+        
+        case let .undoChatTranslation(agentMxid):
+            writeInt(&buf, Int32(10))
+            FfiConverterString.write(agentMxid, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterAction_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterAction {
+    return try FfiConverterTypeSpiralAgentCenterAction.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterAction_lower(_ value: SpiralAgentCenterAction) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterAction.lower(value)
+}
+
+
+
+/**
+ * A ticket's answer.
+ */
+
+public enum SpiralAgentCenterAnswer: Equatable, Hashable {
+    
+    /**
+     * `status` 0: no answer came. `retry_after_s`: the `Retry-After` header in
+     * seconds, none without one; a date counts as none.
+     */
+    case http(status: UInt16, body: String, retryAfterS: UInt32? = nil
+    )
+    /**
+     * `None`: a step of the list failed.
+     */
+    case ownAgents(agents: [SpiralAgentCenterOwnAgent]?
+    )
+    case catalog(languages: [SpiralCatalogLanguage]?
+    )
+    /**
+     * `None`: the room couldn't be read, which isn't an empty one. What was
+     * last read then stands; before any read worked nobody is offered a
+     * removal, and the room is asked for again after 2 s.
+     */
+    case room(room: SpiralAgentCenterRoom?
+    )
+    case done(ok: Bool
+    )
+    /**
+     * `membership`: when the kick was refused, the agent's membership, read
+     * from the server after the refusal; none when it couldn't be read, or
+     * is a custom one. Whether one already out counts as removed is decided
+     * here, not in the app. A kick answered with `Done` has failed.
+     */
+    case kick(ok: Bool, membership: SpiralAgentCenterMembership?
+    )
+    case resumed(ok: Bool
+    )
+    case cancelled
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterAnswer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterAnswer: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterAnswer
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterAnswer {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .http(status: try FfiConverterUInt16.read(from: &buf), body: try FfiConverterString.read(from: &buf), retryAfterS: try FfiConverterOptionUInt32.read(from: &buf)
+        )
+        
+        case 2: return .ownAgents(agents: try FfiConverterOptionSequenceTypeSpiralAgentCenterOwnAgent.read(from: &buf)
+        )
+        
+        case 3: return .catalog(languages: try FfiConverterOptionSequenceTypeSpiralCatalogLanguage.read(from: &buf)
+        )
+        
+        case 4: return .room(room: try FfiConverterOptionTypeSpiralAgentCenterRoom.read(from: &buf)
+        )
+        
+        case 5: return .done(ok: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 6: return .kick(ok: try FfiConverterBool.read(from: &buf), membership: try FfiConverterOptionTypeSpiralAgentCenterMembership.read(from: &buf)
+        )
+        
+        case 7: return .resumed(ok: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 8: return .cancelled
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentCenterAnswer, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .http(status,body,retryAfterS):
+            writeInt(&buf, Int32(1))
+            FfiConverterUInt16.write(status, into: &buf)
+            FfiConverterString.write(body, into: &buf)
+            FfiConverterOptionUInt32.write(retryAfterS, into: &buf)
+            
+        
+        case let .ownAgents(agents):
+            writeInt(&buf, Int32(2))
+            FfiConverterOptionSequenceTypeSpiralAgentCenterOwnAgent.write(agents, into: &buf)
+            
+        
+        case let .catalog(languages):
+            writeInt(&buf, Int32(3))
+            FfiConverterOptionSequenceTypeSpiralCatalogLanguage.write(languages, into: &buf)
+            
+        
+        case let .room(room):
+            writeInt(&buf, Int32(4))
+            FfiConverterOptionTypeSpiralAgentCenterRoom.write(room, into: &buf)
+            
+        
+        case let .done(ok):
+            writeInt(&buf, Int32(5))
+            FfiConverterBool.write(ok, into: &buf)
+            
+        
+        case let .kick(ok,membership):
+            writeInt(&buf, Int32(6))
+            FfiConverterBool.write(ok, into: &buf)
+            FfiConverterOptionTypeSpiralAgentCenterMembership.write(membership, into: &buf)
+            
+        
+        case let .resumed(ok):
+            writeInt(&buf, Int32(7))
+            FfiConverterBool.write(ok, into: &buf)
+            
+        
+        case .cancelled:
+            writeInt(&buf, Int32(8))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterAnswer_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterAnswer {
+    return try FfiConverterTypeSpiralAgentCenterAnswer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterAnswer_lower(_ value: SpiralAgentCenterAnswer) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterAnswer.lower(value)
+}
+
+
+
+
+public enum SpiralAgentCenterDelivery: Equatable, Hashable {
+    
+    case notArmed
+    case pending
+    case delivered(target: String?
+    )
+    case failed
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterDelivery: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterDelivery: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterDelivery
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterDelivery {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .notArmed
+        
+        case 2: return .pending
+        
+        case 3: return .delivered(target: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 4: return .failed
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentCenterDelivery, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .notArmed:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .pending:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .delivered(target):
+            writeInt(&buf, Int32(3))
+            FfiConverterOptionString.write(target, into: &buf)
+            
+        
+        case .failed:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterDelivery_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterDelivery {
+    return try FfiConverterTypeSpiralAgentCenterDelivery.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterDelivery_lower(_ value: SpiralAgentCenterDelivery) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterDelivery.lower(value)
+}
+
+
+
+/**
+ * What the app starts.
+ */
+
+public enum SpiralAgentCenterEffect: Equatable, Hashable {
+    
+    case request(ticket: UInt64, request: SpiralAgentCenterRequest
+    )
+    /**
+     * Stop it; still answer the ticket: its answer if it came, else
+     * `Cancelled`.
+     */
+    case cancel(ticket: UInt64
+    )
+    /**
+     * This client invites the agent (ADR-0017); answer `Done`.
+     */
+    case invite(ticket: UInt64, agentMxid: String
+    )
+    /**
+     * This client kicks the agent (ADR-0082); answer `Kick`.
+     */
+    case kick(ticket: UInt64, agentMxid: String
+    )
+    /**
+     * The room's members (join or invite) and whether the person may kick;
+     * answer `Room`.
+     */
+    case readRoom(ticket: UInt64
+    )
+    /**
+     * The members' languages and the chat's tool read again; answer `Done`.
+     */
+    case refreshTranslationFacts(ticket: UInt64
+    )
+    /**
+     * «Try again» on a failed language move: the app calls
+     * `set_translation(session_id, ForLanguage { language })`.
+     */
+    case moveTranslationToMyLanguage(sessionId: String, language: String
+    )
+    /**
+     * «Try again»: the app toggles the job as a tap on its button does.
+     */
+    case toggleJob(job: SpiralAssistantJob
+    )
+    /**
+     * An action's end.
+     */
+    case ended(action: SpiralAgentCenterAction, isDone: Bool
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterEffect: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterEffect: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterEffect
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterEffect {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .request(ticket: try FfiConverterUInt64.read(from: &buf), request: try FfiConverterTypeSpiralAgentCenterRequest.read(from: &buf)
+        )
+        
+        case 2: return .cancel(ticket: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 3: return .invite(ticket: try FfiConverterUInt64.read(from: &buf), agentMxid: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .kick(ticket: try FfiConverterUInt64.read(from: &buf), agentMxid: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .readRoom(ticket: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 6: return .refreshTranslationFacts(ticket: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 7: return .moveTranslationToMyLanguage(sessionId: try FfiConverterString.read(from: &buf), language: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 8: return .toggleJob(job: try FfiConverterTypeSpiralAssistantJob.read(from: &buf)
+        )
+        
+        case 9: return .ended(action: try FfiConverterTypeSpiralAgentCenterAction.read(from: &buf), isDone: try FfiConverterBool.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentCenterEffect, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .request(ticket,request):
+            writeInt(&buf, Int32(1))
+            FfiConverterUInt64.write(ticket, into: &buf)
+            FfiConverterTypeSpiralAgentCenterRequest.write(request, into: &buf)
+            
+        
+        case let .cancel(ticket):
+            writeInt(&buf, Int32(2))
+            FfiConverterUInt64.write(ticket, into: &buf)
+            
+        
+        case let .invite(ticket,agentMxid):
+            writeInt(&buf, Int32(3))
+            FfiConverterUInt64.write(ticket, into: &buf)
+            FfiConverterString.write(agentMxid, into: &buf)
+            
+        
+        case let .kick(ticket,agentMxid):
+            writeInt(&buf, Int32(4))
+            FfiConverterUInt64.write(ticket, into: &buf)
+            FfiConverterString.write(agentMxid, into: &buf)
+            
+        
+        case let .readRoom(ticket):
+            writeInt(&buf, Int32(5))
+            FfiConverterUInt64.write(ticket, into: &buf)
+            
+        
+        case let .refreshTranslationFacts(ticket):
+            writeInt(&buf, Int32(6))
+            FfiConverterUInt64.write(ticket, into: &buf)
+            
+        
+        case let .moveTranslationToMyLanguage(sessionId,language):
+            writeInt(&buf, Int32(7))
+            FfiConverterString.write(sessionId, into: &buf)
+            FfiConverterString.write(language, into: &buf)
+            
+        
+        case let .toggleJob(job):
+            writeInt(&buf, Int32(8))
+            FfiConverterTypeSpiralAssistantJob.write(job, into: &buf)
+            
+        
+        case let .ended(action,isDone):
+            writeInt(&buf, Int32(9))
+            FfiConverterTypeSpiralAgentCenterAction.write(action, into: &buf)
+            FfiConverterBool.write(isDone, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterEffect_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterEffect {
+    return try FfiConverterTypeSpiralAgentCenterEffect.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterEffect_lower(_ value: SpiralAgentCenterEffect) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterEffect.lower(value)
+}
+
+
+
+
+public enum SpiralAgentCenterError: Equatable, Hashable {
+    
+    case conflict
+    case gone
+    case agentLeft
+    case rejected(detail: String
+    )
+    case conversationRefused(detail: String
+    )
+    case agentPaused
+    case translationPaused(refusal: SpiralTranslationRefusal
+    )
+    case unavailable
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterError: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .conflict
+        
+        case 2: return .gone
+        
+        case 3: return .agentLeft
+        
+        case 4: return .rejected(detail: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .conversationRefused(detail: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 6: return .agentPaused
+        
+        case 7: return .translationPaused(refusal: try FfiConverterTypeSpiralTranslationRefusal.read(from: &buf)
+        )
+        
+        case 8: return .unavailable
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentCenterError, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .conflict:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .gone:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .agentLeft:
+            writeInt(&buf, Int32(3))
+        
+        
+        case let .rejected(detail):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(detail, into: &buf)
+            
+        
+        case let .conversationRefused(detail):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(detail, into: &buf)
+            
+        
+        case .agentPaused:
+            writeInt(&buf, Int32(6))
+        
+        
+        case let .translationPaused(refusal):
+            writeInt(&buf, Int32(7))
+            FfiConverterTypeSpiralTranslationRefusal.write(refusal, into: &buf)
+            
+        
+        case .unavailable:
+            writeInt(&buf, Int32(8))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterError_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterError {
+    return try FfiConverterTypeSpiralAgentCenterError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterError_lower(_ value: SpiralAgentCenterError) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterError.lower(value)
+}
+
+
+
+
+public enum SpiralAgentCenterErrorScope: Equatable, Hashable {
+    
+    case session(sessionId: String, row: SpiralAgentCenterRow
+    )
+    case agent(agentId: String
+    )
+    case foreign(agentMxid: String
+    )
+    case global
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterErrorScope: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterErrorScope: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterErrorScope
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterErrorScope {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .session(sessionId: try FfiConverterString.read(from: &buf), row: try FfiConverterTypeSpiralAgentCenterRow.read(from: &buf)
+        )
+        
+        case 2: return .agent(agentId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .foreign(agentMxid: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .global
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentCenterErrorScope, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .session(sessionId,row):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(sessionId, into: &buf)
+            FfiConverterTypeSpiralAgentCenterRow.write(row, into: &buf)
+            
+        
+        case let .agent(agentId):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(agentId, into: &buf)
+            
+        
+        case let .foreign(agentMxid):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(agentMxid, into: &buf)
+            
+        
+        case .global:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterErrorScope_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterErrorScope {
+    return try FfiConverterTypeSpiralAgentCenterErrorScope.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterErrorScope_lower(_ value: SpiralAgentCenterErrorScope) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterErrorScope.lower(value)
+}
+
+
+
+
+public enum SpiralAgentCenterFact: Equatable, Hashable {
+    
+    case recording(on: Bool
+    )
+    case summary(on: Bool
+    )
+    case conversation(on: Bool
+    )
+    case translation(languages: [String]
+    )
+    case leaving
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterFact: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterFact: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterFact
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterFact {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .recording(on: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 2: return .summary(on: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 3: return .conversation(on: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 4: return .translation(languages: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        case 5: return .leaving
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentCenterFact, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .recording(on):
+            writeInt(&buf, Int32(1))
+            FfiConverterBool.write(on, into: &buf)
+            
+        
+        case let .summary(on):
+            writeInt(&buf, Int32(2))
+            FfiConverterBool.write(on, into: &buf)
+            
+        
+        case let .conversation(on):
+            writeInt(&buf, Int32(3))
+            FfiConverterBool.write(on, into: &buf)
+            
+        
+        case let .translation(languages):
+            writeInt(&buf, Int32(4))
+            FfiConverterSequenceString.write(languages, into: &buf)
+            
+        
+        case .leaving:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterFact_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterFact {
+    return try FfiConverterTypeSpiralAgentCenterFact.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterFact_lower(_ value: SpiralAgentCenterFact) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterFact.lower(value)
+}
+
+
+
+
+public enum SpiralAgentCenterJoinFailure: Equatable, Hashable {
+    
+    case paused
+    case aiConsentOwner
+    case aiConsentRoom
+    case askToJoin
+    case budgetReached
+    /**
+     * `calls`, `call_translation`, or newer.
+     */
+    case categoryPaused(category: String, pause: SpiralAgentPause?
+    )
+    case cannotJoinCalls
+    case failed
+    case needsUpdate
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterJoinFailure: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterJoinFailure: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterJoinFailure
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterJoinFailure {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .paused
+        
+        case 2: return .aiConsentOwner
+        
+        case 3: return .aiConsentRoom
+        
+        case 4: return .askToJoin
+        
+        case 5: return .budgetReached
+        
+        case 6: return .categoryPaused(category: try FfiConverterString.read(from: &buf), pause: try FfiConverterOptionTypeSpiralAgentPause.read(from: &buf)
+        )
+        
+        case 7: return .cannotJoinCalls
+        
+        case 8: return .failed
+        
+        case 9: return .needsUpdate
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentCenterJoinFailure, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .paused:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .aiConsentOwner:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .aiConsentRoom:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .askToJoin:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .budgetReached:
+            writeInt(&buf, Int32(5))
+        
+        
+        case let .categoryPaused(category,pause):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(category, into: &buf)
+            FfiConverterOptionTypeSpiralAgentPause.write(pause, into: &buf)
+            
+        
+        case .cannotJoinCalls:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .failed:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .needsUpdate:
+            writeInt(&buf, Int32(9))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterJoinFailure_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterJoinFailure {
+    return try FfiConverterTypeSpiralAgentCenterJoinFailure.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterJoinFailure_lower(_ value: SpiralAgentCenterJoinFailure) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterJoinFailure.lower(value)
+}
+
+
+
+
+public enum SpiralAgentCenterLimitStop: Equatable, Hashable {
+    
+    case limitReached(isWeekly: Bool
+    )
+    case categoryPaused(category: String, untilEpochMs: Int64?
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterLimitStop: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterLimitStop: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterLimitStop
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterLimitStop {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .limitReached(isWeekly: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 2: return .categoryPaused(category: try FfiConverterString.read(from: &buf), untilEpochMs: try FfiConverterOptionInt64.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentCenterLimitStop, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .limitReached(isWeekly):
+            writeInt(&buf, Int32(1))
+            FfiConverterBool.write(isWeekly, into: &buf)
+            
+        
+        case let .categoryPaused(category,untilEpochMs):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(category, into: &buf)
+            FfiConverterOptionInt64.write(untilEpochMs, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterLimitStop_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterLimitStop {
+    return try FfiConverterTypeSpiralAgentCenterLimitStop.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterLimitStop_lower(_ value: SpiralAgentCenterLimitStop) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterLimitStop.lower(value)
+}
+
+
+
+/**
+ * Someone's membership of the call's room.
+ */
+
+public enum SpiralAgentCenterMembership: Equatable, Hashable {
+    
+    case join
+    case invite
+    case knock
+    case leave
+    case ban
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterMembership: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterMembership: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterMembership
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterMembership {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .join
+        
+        case 2: return .invite
+        
+        case 3: return .knock
+        
+        case 4: return .leave
+        
+        case 5: return .ban
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentCenterMembership, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .join:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .invite:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .knock:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .leave:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .ban:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterMembership_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterMembership {
+    return try FfiConverterTypeSpiralAgentCenterMembership.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterMembership_lower(_ value: SpiralAgentCenterMembership) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterMembership.lower(value)
+}
+
+
+
+/**
+ * A request; paths under `/api/v1`, with the bearer. Answer `Http` unless
+ * said.
+ */
+
+public enum SpiralAgentCenterRequest: Equatable, Hashable {
+    
+    /**
+     * `GET /voice-sessions?limit=50`.
+     */
+    case listSessions
+    /**
+     * `GET /voice-sessions/{id}/controls`.
+     */
+    case readControls(sessionId: String
+    )
+    /**
+     * `PUT /voice-sessions/{id}/controls/{control}`, through the app's 503
+     * layer.
+     */
+    case putControl(sessionId: String, control: String, body: String
+    )
+    /**
+     * `GET /voice-sessions/{id}`.
+     */
+    case readProgress(sessionId: String
+    )
+    /**
+     * `GET /agents/{id}/voice-sessions/join-check?room_id=`.
+     */
+    case joinCheck(agentId: String
+    )
+    /**
+     * `POST /agents/{id}/voice-sessions`.
+     */
+    case attach(agentId: String, body: String
+    )
+    /**
+     * `DELETE /voice-sessions/{id}`.
+     */
+    case end(sessionId: String
+    )
+    /**
+     * `GET /agents/{id}/usage`.
+     */
+    case readUsage(agentId: String
+    )
+    /**
+     * The own agents; answer `OwnAgents`.
+     */
+    case listOwnAgents
+    /**
+     * The voice catalogue (the app's cache may answer); answer `Catalog`.
+     */
+    case readCatalog
+    /**
+     * The app's own edit `{paused: false}`; answer `Resumed`.
+     */
+    case resume(agentId: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterRequest: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterRequest: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterRequest
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterRequest {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .listSessions
+        
+        case 2: return .readControls(sessionId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .putControl(sessionId: try FfiConverterString.read(from: &buf), control: try FfiConverterString.read(from: &buf), body: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .readProgress(sessionId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .joinCheck(agentId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 6: return .attach(agentId: try FfiConverterString.read(from: &buf), body: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 7: return .end(sessionId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 8: return .readUsage(agentId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 9: return .listOwnAgents
+        
+        case 10: return .readCatalog
+        
+        case 11: return .resume(agentId: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentCenterRequest, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .listSessions:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .readControls(sessionId):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(sessionId, into: &buf)
+            
+        
+        case let .putControl(sessionId,control,body):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(sessionId, into: &buf)
+            FfiConverterString.write(control, into: &buf)
+            FfiConverterString.write(body, into: &buf)
+            
+        
+        case let .readProgress(sessionId):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(sessionId, into: &buf)
+            
+        
+        case let .joinCheck(agentId):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(agentId, into: &buf)
+            
+        
+        case let .attach(agentId,body):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(agentId, into: &buf)
+            FfiConverterString.write(body, into: &buf)
+            
+        
+        case let .end(sessionId):
+            writeInt(&buf, Int32(7))
+            FfiConverterString.write(sessionId, into: &buf)
+            
+        
+        case let .readUsage(agentId):
+            writeInt(&buf, Int32(8))
+            FfiConverterString.write(agentId, into: &buf)
+            
+        
+        case .listOwnAgents:
+            writeInt(&buf, Int32(9))
+        
+        
+        case .readCatalog:
+            writeInt(&buf, Int32(10))
+        
+        
+        case let .resume(agentId):
+            writeInt(&buf, Int32(11))
+            FfiConverterString.write(agentId, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterRequest_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterRequest {
+    return try FfiConverterTypeSpiralAgentCenterRequest.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterRequest_lower(_ value: SpiralAgentCenterRequest) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterRequest.lower(value)
+}
+
+
+
+/**
+ * A row of the sheet an error belongs to.
+ */
+
+public enum SpiralAgentCenterRow: Equatable, Hashable {
+    
+    case mainJob
+    case translation
+    case recording
+    case summary
+    case remove
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterRow: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterRow: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterRow
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterRow {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .mainJob
+        
+        case 2: return .translation
+        
+        case 3: return .recording
+        
+        case 4: return .summary
+        
+        case 5: return .remove
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentCenterRow, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .mainJob:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .translation:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .recording:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .summary:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .remove:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterRow_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterRow {
+    return try FfiConverterTypeSpiralAgentCenterRow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterRow_lower(_ value: SpiralAgentCenterRow) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterRow.lower(value)
+}
+
+
+
+/**
+ * Where my own assistant is, as the sheet's stage says (the app's).
+ */
+
+public enum SpiralAgentCenterStage: Equatable, Hashable {
+    
+    case loading
+    case unavailable
+    case noAssistant
+    case notInCall(isPaused: Bool
+    )
+    case joining(isEndRequested: Bool, 
+        /**
+         * On the app's monotonic clock.
+         */joinStartedAtMs: UInt64?
+    )
+    case inCall(shown: SpiralAgentShown, hasLimitPause: Bool, isSyncing: Bool, isNothingToTranslate: Bool, isOwnerLeft: Bool
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterStage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterStage: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterStage
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterStage {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .loading
+        
+        case 2: return .unavailable
+        
+        case 3: return .noAssistant
+        
+        case 4: return .notInCall(isPaused: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 5: return .joining(isEndRequested: try FfiConverterBool.read(from: &buf), joinStartedAtMs: try FfiConverterOptionUInt64.read(from: &buf)
+        )
+        
+        case 6: return .inCall(shown: try FfiConverterTypeSpiralAgentShown.read(from: &buf), hasLimitPause: try FfiConverterBool.read(from: &buf), isSyncing: try FfiConverterBool.read(from: &buf), isNothingToTranslate: try FfiConverterBool.read(from: &buf), isOwnerLeft: try FfiConverterBool.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentCenterStage, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .loading:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .unavailable:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .noAssistant:
+            writeInt(&buf, Int32(3))
+        
+        
+        case let .notInCall(isPaused):
+            writeInt(&buf, Int32(4))
+            FfiConverterBool.write(isPaused, into: &buf)
+            
+        
+        case let .joining(isEndRequested,joinStartedAtMs):
+            writeInt(&buf, Int32(5))
+            FfiConverterBool.write(isEndRequested, into: &buf)
+            FfiConverterOptionUInt64.write(joinStartedAtMs, into: &buf)
+            
+        
+        case let .inCall(shown,hasLimitPause,isSyncing,isNothingToTranslate,isOwnerLeft):
+            writeInt(&buf, Int32(6))
+            FfiConverterTypeSpiralAgentShown.write(shown, into: &buf)
+            FfiConverterBool.write(hasLimitPause, into: &buf)
+            FfiConverterBool.write(isSyncing, into: &buf)
+            FfiConverterBool.write(isNothingToTranslate, into: &buf)
+            FfiConverterBool.write(isOwnerLeft, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterStage_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterStage {
+    return try FfiConverterTypeSpiralAgentCenterStage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterStage_lower(_ value: SpiralAgentCenterStage) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterStage.lower(value)
+}
+
+
+
+/**
+ * The line under my assistant's name.
+ */
+
+public enum SpiralAgentCenterStatusLine: Equatable, Hashable {
+    
+    case unavailable
+    case noneOfYourOwn
+    case paused
+    case notInCall
+    case leaving
+    case joinsWhenAnswered
+    case joining
+    case stillJoining
+    case limit
+    case starting
+    case nothingToTranslate
+    case standby
+    case bothWays
+    case ownerLeft
+    case translating(languages: [String]
+    )
+    case talks
+    case takingNotes
+    case listening
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterStatusLine: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterStatusLine: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterStatusLine
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterStatusLine {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .unavailable
+        
+        case 2: return .noneOfYourOwn
+        
+        case 3: return .paused
+        
+        case 4: return .notInCall
+        
+        case 5: return .leaving
+        
+        case 6: return .joinsWhenAnswered
+        
+        case 7: return .joining
+        
+        case 8: return .stillJoining
+        
+        case 9: return .limit
+        
+        case 10: return .starting
+        
+        case 11: return .nothingToTranslate
+        
+        case 12: return .standby
+        
+        case 13: return .bothWays
+        
+        case 14: return .ownerLeft
+        
+        case 15: return .translating(languages: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        case 16: return .talks
+        
+        case 17: return .takingNotes
+        
+        case 18: return .listening
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentCenterStatusLine, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .unavailable:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .noneOfYourOwn:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .paused:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .notInCall:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .leaving:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .joinsWhenAnswered:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .joining:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .stillJoining:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .limit:
+            writeInt(&buf, Int32(9))
+        
+        
+        case .starting:
+            writeInt(&buf, Int32(10))
+        
+        
+        case .nothingToTranslate:
+            writeInt(&buf, Int32(11))
+        
+        
+        case .standby:
+            writeInt(&buf, Int32(12))
+        
+        
+        case .bothWays:
+            writeInt(&buf, Int32(13))
+        
+        
+        case .ownerLeft:
+            writeInt(&buf, Int32(14))
+        
+        
+        case let .translating(languages):
+            writeInt(&buf, Int32(15))
+            FfiConverterSequenceString.write(languages, into: &buf)
+            
+        
+        case .talks:
+            writeInt(&buf, Int32(16))
+        
+        
+        case .takingNotes:
+            writeInt(&buf, Int32(17))
+        
+        
+        case .listening:
+            writeInt(&buf, Int32(18))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterStatusLine_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterStatusLine {
+    return try FfiConverterTypeSpiralAgentCenterStatusLine.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterStatusLine_lower(_ value: SpiralAgentCenterStatusLine) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterStatusLine.lower(value)
+}
+
+
+
+/**
+ * How an «Undo» of the chat's translation ended.
+ */
+
+public enum SpiralAgentCenterUndoEnd: Equatable, Hashable {
+    
+    /**
+     * The translation is off, or the assistant is gone.
+     */
+    case done
+    /**
+     * It couldn't be turned off, and may go on: say so where it was tapped.
+     */
+    case failed
+    /**
+     * Nothing went wrong, and nothing is to be said: the person asked for
+     * something newer, their own word turned the translation on, the same wish
+     * runs already, or the call is over.
+     */
+    case replaced
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentCenterUndoEnd: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentCenterUndoEnd: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterUndoEnd
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentCenterUndoEnd {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .done
+        
+        case 2: return .failed
+        
+        case 3: return .replaced
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentCenterUndoEnd, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .done:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .failed:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .replaced:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterUndoEnd_lift(_ buf: RustBuffer) throws -> SpiralAgentCenterUndoEnd {
+    return try FfiConverterTypeSpiralAgentCenterUndoEnd.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentCenterUndoEnd_lower(_ value: SpiralAgentCenterUndoEnd) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentCenterUndoEnd.lower(value)
+}
+
+
+
+/**
+ * What an agent does now: failure > airing > paused > original > idle.
+ */
+
+public enum SpiralAgentEvent: Equatable, Hashable {
+    
+    case failure
+    case airing(airing: SpiralAgentAiring
+    )
+    case paused
+    /**
+     * Its lane faltered here: the original voice plays.
+     */
+    case original
+    /**
+     * Named by its role, or by the languages it translates.
+     */
+    case idle(role: SpiralAgentRole?, languages: [String]
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentEvent: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentEvent: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentEvent
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentEvent {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .failure
+        
+        case 2: return .airing(airing: try FfiConverterTypeSpiralAgentAiring.read(from: &buf)
+        )
+        
+        case 3: return .paused
+        
+        case 4: return .original
+        
+        case 5: return .idle(role: try FfiConverterOptionTypeSpiralAgentRole.read(from: &buf), languages: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentEvent, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .failure:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .airing(airing):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeSpiralAgentAiring.write(airing, into: &buf)
+            
+        
+        case .paused:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .original:
+            writeInt(&buf, Int32(4))
+        
+        
+        case let .idle(role,languages):
+            writeInt(&buf, Int32(5))
+            FfiConverterOptionTypeSpiralAgentRole.write(role, into: &buf)
+            FfiConverterSequenceString.write(languages, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentEvent_lift(_ buf: RustBuffer) throws -> SpiralAgentEvent {
+    return try FfiConverterTypeSpiralAgentEvent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentEvent_lower(_ value: SpiralAgentEvent) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentEvent.lower(value)
+}
+
+
+
+/**
+ * The head's line in the call with my assistant.
+ */
+
+public enum SpiralAgentHeadStatus: Equatable, Hashable {
+    
+    case leaving
+    case standby
+    /**
+     * The app names whom into what from its lanes.
+     */
+    case translating
+    case talking
+    case recording
+    case summary
+    case idle
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentHeadStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentHeadStatus: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentHeadStatus
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentHeadStatus {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .leaving
+        
+        case 2: return .standby
+        
+        case 3: return .translating
+        
+        case 4: return .talking
+        
+        case 5: return .recording
+        
+        case 6: return .summary
+        
+        case 7: return .idle
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentHeadStatus, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .leaving:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .standby:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .translating:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .talking:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .recording:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .summary:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .idle:
+            writeInt(&buf, Int32(7))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentHeadStatus_lift(_ buf: RustBuffer) throws -> SpiralAgentHeadStatus {
+    return try FfiConverterTypeSpiralAgentHeadStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentHeadStatus_lower(_ value: SpiralAgentHeadStatus) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentHeadStatus.lower(value)
+}
+
+
+
+/**
+ * Where the agent is in its life.
+ */
+
+public enum SpiralAgentLifecycle: Equatable, Hashable {
+    
+    /**
+     * In the call; also a lifecycle this build doesn't know.
+     */
+    case live
+    /**
+     * Leaving: the teardown started.
+     */
+    case leaving
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentLifecycle: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentLifecycle: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentLifecycle
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentLifecycle {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .live
+        
+        case 2: return .leaving
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentLifecycle, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .live:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .leaving:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentLifecycle_lift(_ buf: RustBuffer) throws -> SpiralAgentLifecycle {
+    return try FfiConverterTypeSpiralAgentLifecycle.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentLifecycle_lower(_ value: SpiralAgentLifecycle) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentLifecycle.lower(value)
+}
+
+
+
+/**
+ * A pause; wall time, UTC.
+ */
+
+public enum SpiralAgentPause: Equatable, Hashable {
+    
+    case until(atEpochMs: Int64
+    )
+    case untilChanged
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentPause: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentPause: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentPause
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentPause {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .until(atEpochMs: try FfiConverterInt64.read(from: &buf)
+        )
+        
+        case 2: return .untilChanged
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentPause, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .until(atEpochMs):
+            writeInt(&buf, Int32(1))
+            FfiConverterInt64.write(atEpochMs, into: &buf)
+            
+        
+        case .untilChanged:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentPause_lift(_ buf: RustBuffer) throws -> SpiralAgentPause {
+    return try FfiConverterTypeSpiralAgentPause.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentPause_lower(_ value: SpiralAgentPause) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentPause.lower(value)
+}
+
+
+
+/**
+ * Where an agent is.
+ */
+
+public enum SpiralAgentPresence: Equatable, Hashable {
+    
+    case present
+    /**
+     * The call is still being placed.
+     */
+    case waiting
+    case leaving
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentPresence: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentPresence: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentPresence
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentPresence {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .present
+        
+        case 2: return .waiting
+        
+        case 3: return .leaving
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentPresence, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .present:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .waiting:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .leaving:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentPresence_lift(_ buf: RustBuffer) throws -> SpiralAgentPresence {
+    return try FfiConverterTypeSpiralAgentPresence.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentPresence_lower(_ value: SpiralAgentPresence) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentPresence.lower(value)
+}
+
+
+
+/**
+ * What a resting agent is named by.
+ */
+
+public enum SpiralAgentRole: Equatable, Hashable {
+    
+    case conversation
+    case recording
+    case summary
+    case waiting
+    case waitingForPeople
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentRole: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentRole: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentRole
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentRole {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .conversation
+        
+        case 2: return .recording
+        
+        case 3: return .summary
+        
+        case 4: return .waiting
+        
+        case 5: return .waitingForPeople
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentRole, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .conversation:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .recording:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .summary:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .waiting:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .waitingForPeople:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentRole_lift(_ buf: RustBuffer) throws -> SpiralAgentRole {
+    return try FfiConverterTypeSpiralAgentRole.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentRole_lower(_ value: SpiralAgentRole) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentRole.lower(value)
+}
+
+
+
+/**
+ * Why the agent's part, or its translation, ended.
+ */
+
+public enum SpiralAgentStopReason: Equatable, Hashable {
+    
+    case ownerStopped
+    /**
+     * The owner had no live membership for a minute.
+     */
+    case ownerLeft
+    case aiLimit
+    /**
+     * The Call translation cap paused it.
+     */
+    case translationPaused
+    /**
+     * The per-call cap ran out.
+     */
+    case callCap
+    /**
+     * Anything else, a missing or newer reason included.
+     */
+    case ended
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAgentStopReason: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAgentStopReason: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentStopReason
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAgentStopReason {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .ownerStopped
+        
+        case 2: return .ownerLeft
+        
+        case 3: return .aiLimit
+        
+        case 4: return .translationPaused
+        
+        case 5: return .callCap
+        
+        case 6: return .ended
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAgentStopReason, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .ownerStopped:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .ownerLeft:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .aiLimit:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .translationPaused:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .callCap:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .ended:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentStopReason_lift(_ buf: RustBuffer) throws -> SpiralAgentStopReason {
+    return try FfiConverterTypeSpiralAgentStopReason.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAgentStopReason_lower(_ value: SpiralAgentStopReason) -> RustBuffer {
+    return FfiConverterTypeSpiralAgentStopReason.lower(value)
+}
+
+
+
+/**
  * What the Agents tab asks the app to do. Its tickets are its own; a read's
  * and a wait's are kept apart too.
  */
@@ -57884,7 +73190,7 @@ public enum SpiralAgentsResource: Equatable, Hashable {
      */
     case spaces
     /**
-     * One agent's read model, rooms and pending verifications.
+     * One agent's read model and rooms.
      */
     case agent(
         /**
@@ -58335,7 +73641,9 @@ enum SpiralArtifactFetchError: Swift.Error, Equatable, Hashable, Foundation.Loca
          */atLeast: UInt64
     )
     /**
-     * The server has no such media (`404 M_NOT_FOUND`).
+     * The server has no such media (`404 M_NOT_FOUND`), or the source names
+     * another server than the session's own: Spiral doesn't federate, so a
+     * post's file is never read from anywhere else, and nothing is asked.
      */
     case NotFound
     /**
@@ -58553,6 +73861,89 @@ public func FfiConverterTypeSpiralArtifactRefusal_lift(_ buf: RustBuffer) throws
 public func FfiConverterTypeSpiralArtifactRefusal_lower(_ value: SpiralArtifactRefusal) -> RustBuffer {
     return FfiConverterTypeSpiralArtifactRefusal.lower(value)
 }
+
+
+/**
+ * A job of my own assistant, in the dock's order.
+ */
+
+public enum SpiralAssistantJob: Equatable, Hashable {
+    
+    case translation
+    case summary
+    case recording
+    case conversation
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralAssistantJob: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralAssistantJob: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAssistantJob
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralAssistantJob {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .translation
+        
+        case 2: return .summary
+        
+        case 3: return .recording
+        
+        case 4: return .conversation
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralAssistantJob, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .translation:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .summary:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .recording:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .conversation:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAssistantJob_lift(_ buf: RustBuffer) throws -> SpiralAssistantJob {
+    return try FfiConverterTypeSpiralAssistantJob.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralAssistantJob_lower(_ value: SpiralAssistantJob) -> RustBuffer {
+    return FfiConverterTypeSpiralAssistantJob.lower(value)
+}
+
 
 
 /**
@@ -59105,13 +74496,815 @@ public func FfiConverterTypeSpiralBridgeRequest_lower(_ value: SpiralBridgeReque
 
 
 /**
+ * Whether this device plays an audio track. Unencrypted, Stale and
+ * Excluded are all «not subscribed»; the log names which. More verdicts may
+ * come, each in its place of the order.
+ */
+
+public enum SpiralCallAudioVerdict: Equatable, Hashable {
+    
+    /**
+     * The call encrypts its media and the server declares this track
+     * unencrypted: refused before any other rule, never given a gain; the
+     * app says it waits for encryption.
+     */
+    case unencrypted
+    /**
+     * Subscribed and played.
+     */
+    case play
+    /**
+     * A translation track its publisher's own document doesn't list now.
+     */
+    case stale
+    /**
+     * Left out by listening: reserved, one's own lane, another channel's.
+     */
+    case excluded
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCallAudioVerdict: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallAudioVerdict: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCallAudioVerdict
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallAudioVerdict {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .unencrypted
+        
+        case 2: return .play
+        
+        case 3: return .stale
+        
+        case 4: return .excluded
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCallAudioVerdict, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .unencrypted:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .play:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .stale:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .excluded:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallAudioVerdict_lift(_ buf: RustBuffer) throws -> SpiralCallAudioVerdict {
+    return try FfiConverterTypeSpiralCallAudioVerdict.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallAudioVerdict_lower(_ value: SpiralCallAudioVerdict) -> RustBuffer {
+    return FfiConverterTypeSpiralCallAudioVerdict.lower(value)
+}
+
+
+
+/**
+ * How much of the account's history a list is made from. **Only `Complete`
+ * lets an app say that there are no calls**, and only with no
+ * `unread_calls`: with any other, an empty list means that none are here yet.
+ */
+
+public enum SpiralCallCoverage: Equatable, Hashable {
+    
+    /**
+     * This device's own history is being read, or it isn't known yet what was
+     * deleted. Placeholders if there are no rows.
+     */
+    case loading
+    /**
+     * Some calls are missing, and are being asked of the server: more rows may
+     * come below these, or between them. «Loading older calls…» is true now,
+     * and only now.
+     */
+    case filling
+    /**
+     * Some calls are missing, and nothing is loading: the list has as many
+     * rows as it shows, or what was asked for brought few that belong in
+     * it, as among the missed calls. It goes on once it is scrolled to its
+     * end again ([`load_more`]), and is `Filling` from that moment.
+     *
+     * [`load_more`]: SpiralCallHistorySubscription::load_more
+     */
+    case resting
+    /**
+     * The rest waits for the network: it goes on by itself.
+     */
+    case waitingForNetwork
+    /**
+     * Every call back to here is known, but for those of `unread_calls`.
+     */
+    case complete(sinceTsMillis: UInt64
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCallCoverage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallCoverage: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCallCoverage
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallCoverage {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .loading
+        
+        case 2: return .filling
+        
+        case 3: return .resting
+        
+        case 4: return .waitingForNetwork
+        
+        case 5: return .complete(sinceTsMillis: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCallCoverage, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .loading:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .filling:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .resting:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .waitingForNetwork:
+            writeInt(&buf, Int32(4))
+        
+        
+        case let .complete(sinceTsMillis):
+            writeInt(&buf, Int32(5))
+            FfiConverterUInt64.write(sinceTsMillis, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallCoverage_lift(_ buf: RustBuffer) throws -> SpiralCallCoverage {
+    return try FfiConverterTypeSpiralCallCoverage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallCoverage_lower(_ value: SpiralCallCoverage) -> RustBuffer {
+    return FfiConverterTypeSpiralCallCoverage.lower(value)
+}
+
+
+
+/**
+ * Who rang: someone else, or the own user.
+ */
+
+public enum SpiralCallDirection: Equatable, Hashable {
+    
+    case incoming
+    case outgoing
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCallDirection: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallDirection: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCallDirection
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallDirection {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .incoming
+        
+        case 2: return .outgoing
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCallDirection, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .incoming:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .outgoing:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallDirection_lift(_ buf: RustBuffer) throws -> SpiralCallDirection {
+    return try FfiConverterTypeSpiralCallDirection.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallDirection_lower(_ value: SpiralCallDirection) -> RustBuffer {
+    return FfiConverterTypeSpiralCallDirection.lower(value)
+}
+
+
+
+/**
+ * Which calls a list shows.
+ */
+
+public enum SpiralCallFilter: Equatable, Hashable {
+    
+    case all
+    case missed
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCallFilter: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallFilter: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCallFilter
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallFilter {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .all
+        
+        case 2: return .missed
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCallFilter, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .all:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .missed:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallFilter_lift(_ buf: RustBuffer) throws -> SpiralCallFilter {
+    return try FfiConverterTypeSpiralCallFilter.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallFilter_lower(_ value: SpiralCallFilter) -> RustBuffer {
+    return FfiConverterTypeSpiralCallFilter.lower(value)
+}
+
+
+
+/**
+ * Whether a call was audio or video.
+ */
+
+public enum SpiralCallKind: Equatable, Hashable {
+    
+    case voice
+    case video
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCallKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallKind: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCallKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .voice
+        
+        case 2: return .video
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCallKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .voice:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .video:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallKind_lift(_ buf: RustBuffer) throws -> SpiralCallKind {
+    return try FfiConverterTypeSpiralCallKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallKind_lower(_ value: SpiralCallKind) -> RustBuffer {
+    return FfiConverterTypeSpiralCallKind.lower(value)
+}
+
+
+
+/**
+ * The call's own link: LiveKit's connection to the media server, not the
+ * room's sync nor the network as the system reports it. Report LiveKit's
+ * state as it is, with or before the roster it empties: whoever goes while the
+ * link still reads as up has left.
+ */
+
+public enum SpiralCallLink: Equatable, Hashable {
+    
+    /**
+     * Not up: the call is still being placed or joined. After it was up, a new
+     * connection says so too, and `spiral_call_roster` reads it as
+     * `Reconnecting`.
+     */
+    case connecting
+    case up
+    /**
+     * Down after it was up, however full its roster still looks.
+     */
+    case reconnecting
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCallLink: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallLink: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCallLink
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallLink {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .connecting
+        
+        case 2: return .up
+        
+        case 3: return .reconnecting
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCallLink, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .connecting:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .up:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .reconnecting:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallLink_lift(_ buf: RustBuffer) throws -> SpiralCallLink {
+    return try FfiConverterTypeSpiralCallLink.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallLink_lower(_ value: SpiralCallLink) -> RustBuffer {
+    return FfiConverterTypeSpiralCallLink.lower(value)
+}
+
+
+
+/**
+ * What happened to the call. Declined, missed, cancelled and answered are
+ * a DM's; a group describes the call.
+ */
+
+public enum SpiralCallOutcome: Equatable, Hashable {
+    
+    /**
+     * Someone else's ring that still rings, in a DM or a group, before the
+     * room has its call on this device: «Olena started a call», with no
+     * length, clock or Join. Once the room has its call it is `Running`; once
+     * the ring stops without one (`rings_until_ts_millis`), what it came to.
+     */
+    case ringing
+    /**
+     * The room has a call running, and this is its newest notification.
+     */
+    case running(
+        /**
+         * When the call really started, for its timer, in milliseconds
+         * since the epoch: in a DM the answer, in a group the first join by
+         * someone other than the starter. `None` while it still rings.
+         */startedTsMillis: UInt64?, 
+        /**
+         * Not a DM, or a DM's call with more than two in it, the caller not
+         * alone.
+         */isGroup: Bool, 
+        /**
+         * Nobody but who rang is in it, agents of the own user's server left
+         * out (unless the call is with them): it still rings.
+         */callerAlone: Bool, 
+        /**
+         * The own user is in it.
+         */ownInCall: Bool, 
+        /**
+         * Whether there is a call to join: someone else is in it, whoever
+         * rang. False while only the own user's other device or agents of
+         * their server are: nobody has answered the ring, or the others have
+         * left. The same rule as `spiral_call_start_rings`.
+         *
+         * The app adds the one fact the SDK doesn't have, whether this
+         * device is in the call: show Join when `can_join` is true and this
+         * device isn't in it.
+         */canJoin: Bool
+    )
+    /**
+     * A DM: someone declined the ring.
+     */
+    case declined(byMe: Bool
+    )
+    /**
+     * A DM: someone else's ring the own user never answered.
+     */
+    case missed
+    /**
+     * A DM: the own user's ring nobody answered.
+     */
+    case cancelled
+    /**
+     * A DM: answered and ended; the length in whole seconds, when both ends
+     * are known.
+     */
+    case answered(lengthSecs: UInt64?
+    )
+    /**
+     * A group call someone other than the starter joined, ended; the length
+     * in whole seconds from that join, when both ends are known.
+     */
+    case group(lengthSecs: UInt64?, ownJoined: Bool
+    )
+    /**
+     * A group call nobody else joined, that someone declined.
+     */
+    case groupDeclined(byMe: Bool
+    )
+    /**
+     * An ended call the facts say no more about.
+     */
+    case ended
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCallOutcome: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallOutcome: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCallOutcome
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallOutcome {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .ringing
+        
+        case 2: return .running(startedTsMillis: try FfiConverterOptionUInt64.read(from: &buf), isGroup: try FfiConverterBool.read(from: &buf), callerAlone: try FfiConverterBool.read(from: &buf), ownInCall: try FfiConverterBool.read(from: &buf), canJoin: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 3: return .declined(byMe: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 4: return .missed
+        
+        case 5: return .cancelled
+        
+        case 6: return .answered(lengthSecs: try FfiConverterOptionUInt64.read(from: &buf)
+        )
+        
+        case 7: return .group(lengthSecs: try FfiConverterOptionUInt64.read(from: &buf), ownJoined: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 8: return .groupDeclined(byMe: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 9: return .ended
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCallOutcome, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .ringing:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .running(startedTsMillis,isGroup,callerAlone,ownInCall,canJoin):
+            writeInt(&buf, Int32(2))
+            FfiConverterOptionUInt64.write(startedTsMillis, into: &buf)
+            FfiConverterBool.write(isGroup, into: &buf)
+            FfiConverterBool.write(callerAlone, into: &buf)
+            FfiConverterBool.write(ownInCall, into: &buf)
+            FfiConverterBool.write(canJoin, into: &buf)
+            
+        
+        case let .declined(byMe):
+            writeInt(&buf, Int32(3))
+            FfiConverterBool.write(byMe, into: &buf)
+            
+        
+        case .missed:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .cancelled:
+            writeInt(&buf, Int32(5))
+        
+        
+        case let .answered(lengthSecs):
+            writeInt(&buf, Int32(6))
+            FfiConverterOptionUInt64.write(lengthSecs, into: &buf)
+            
+        
+        case let .group(lengthSecs,ownJoined):
+            writeInt(&buf, Int32(7))
+            FfiConverterOptionUInt64.write(lengthSecs, into: &buf)
+            FfiConverterBool.write(ownJoined, into: &buf)
+            
+        
+        case let .groupDeclined(byMe):
+            writeInt(&buf, Int32(8))
+            FfiConverterBool.write(byMe, into: &buf)
+            
+        
+        case .ended:
+            writeInt(&buf, Int32(9))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallOutcome_lift(_ buf: RustBuffer) throws -> SpiralCallOutcome {
+    return try FfiConverterTypeSpiralCallOutcome.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallOutcome_lower(_ value: SpiralCallOutcome) -> RustBuffer {
+    return FfiConverterTypeSpiralCallOutcome.lower(value)
+}
+
+
+
+/**
+ * What a tap on a row does. It turns with the room, while the list is open
+ * too.
+ */
+
+public enum SpiralCallTap: Equatable, Hashable {
+    
+    /**
+     * Calls the room back, as the row's newest call was.
+     */
+    case callBack(kind: SpiralCallKind
+    )
+    /**
+     * Opens the chat: of a group, of a call that rings or runs, which is
+     * joined there, of a direct chat the other member has left, of a
+     * blocked person, or with nobody known.
+     */
+    case openChat
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCallTap: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallTap: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCallTap
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallTap {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .callBack(kind: try FfiConverterTypeSpiralCallKind.read(from: &buf)
+        )
+        
+        case 2: return .openChat
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCallTap, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .callBack(kind):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeSpiralCallKind.write(kind, into: &buf)
+            
+        
+        case .openChat:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTap_lift(_ buf: RustBuffer) throws -> SpiralCallTap {
+    return try FfiConverterTypeSpiralCallTap.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTap_lower(_ value: SpiralCallTap) -> RustBuffer {
+    return FfiConverterTypeSpiralCallTap.lower(value)
+}
+
+
+
+/**
  * How an arm of the call translation went.
  */
 
 public enum SpiralCallTranslationArm: Equatable, Hashable {
     
     case armed
-    case aiNotAllowed
+    /**
+     * The person was asked about AI and said «Not now», or closed the
+     * question.
+     */
+    case notNow
+    /**
+     * They were to be asked, and the question couldn't be put: its page was
+     * gone.
+     */
+    case notAsked
+    /**
+     * Refused or failed, as it came: Rust tells a refusal from a failure. With
+     * `asks_for_ai`, `AiConsentRequired` is what came after they allowed AI.
+     */
     case failed(error: SpiralToolWriteError
     )
 
@@ -59137,9 +75330,11 @@ public struct FfiConverterTypeSpiralCallTranslationArm: FfiConverterRustBuffer {
         
         case 1: return .armed
         
-        case 2: return .aiNotAllowed
+        case 2: return .notNow
         
-        case 3: return .failed(error: try FfiConverterTypeSpiralToolWriteError.read(from: &buf)
+        case 3: return .notAsked
+        
+        case 4: return .failed(error: try FfiConverterTypeSpiralToolWriteError.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -59154,12 +75349,16 @@ public struct FfiConverterTypeSpiralCallTranslationArm: FfiConverterRustBuffer {
             writeInt(&buf, Int32(1))
         
         
-        case .aiNotAllowed:
+        case .notNow:
             writeInt(&buf, Int32(2))
         
         
-        case let .failed(error):
+        case .notAsked:
             writeInt(&buf, Int32(3))
+        
+        
+        case let .failed(error):
+            writeInt(&buf, Int32(4))
             FfiConverterTypeSpiralToolWriteError.write(error, into: &buf)
             
         }
@@ -59184,22 +75383,253 @@ public func FfiConverterTypeSpiralCallTranslationArm_lower(_ value: SpiralCallTr
 
 
 /**
+ * Why the person's assistant doesn't translate in this chat when nobody does,
+ * though they want it to: for beside that row, which stays off and can be
+ * tapped again. Nothing uncertain is among these.
+ */
+
+public enum SpiralCallTranslationBlock: Equatable, Hashable {
+    
+    /**
+     * They haven't allowed AI.
+     */
+    case aiNotAllowed
+    /**
+     * They have no assistant in this chat.
+     */
+    case noAssistant
+    /**
+     * Five tools of the assistant are on in this chat.
+     */
+    case capReached
+    /**
+     * It would never translate here: a chat of two, or an assistant that
+     * joins no calls.
+     */
+    case notHere
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCallTranslationBlock: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallTranslationBlock: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCallTranslationBlock
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallTranslationBlock {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .aiNotAllowed
+        
+        case 2: return .noAssistant
+        
+        case 3: return .capReached
+        
+        case 4: return .notHere
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCallTranslationBlock, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .aiNotAllowed:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .noAssistant:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .capReached:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .notHere:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTranslationBlock_lift(_ buf: RustBuffer) throws -> SpiralCallTranslationBlock {
+    return try FfiConverterTypeSpiralCallTranslationBlock.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTranslationBlock_lower(_ value: SpiralCallTranslationBlock) -> RustBuffer {
+    return FfiConverterTypeSpiralCallTranslationBlock.lower(value)
+}
+
+
+
+/**
+ * What the person did that a store is for: Rust asks about AI, and arms the
+ * assistant, by this alone. Of several that one store is for, the first of
+ * them in this order. For a store that turns «Call translation» off it makes
+ * no difference.
+ */
+
+public enum SpiralCallTranslationGesture: Equatable, Hashable {
+    
+    /**
+     * Turned «Call translation» on. It asks about AI only somebody who
+     * `never_answered` (operator, 2026-12-22): the server has no decision of
+     * theirs on this version of the text, and the device remembers no «Not
+     * now» (`remembers_not_now` of the last step). False when it isn't known.
+     * Worked out for each store as it begins: the one before may have had the
+     * «Not now» remembered.
+     */
+    case turnedOn(neverAnswered: Bool
+    )
+    /**
+     * Turned «my assistant translates» on or off: that may always ask.
+     */
+    case assistantRow
+    /**
+     * Picked another language, and nothing else: the armed tool takes it, or
+     * only the listening does. Whether the assistant is wanted is as the room
+     * says; `translates_if_nobody_does` of what is wanted isn't read, and a
+     * new tool is never armed. It asks as `TurnedOn` does.
+     */
+    case language(neverAnswered: Bool
+    )
+    /**
+     * Any of these from the call, where nobody is asked; `is_language` as in
+     * `Language`.
+     */
+    case inCall(isLanguage: Bool
+    )
+    /**
+     * The same store again after its question about AI was answered «Not now»,
+     * for an app that ends a store to ask. Nobody is asked, nothing is armed,
+     * and the listening is kept. `was_row`: the gesture was `AssistantRow`,
+     * whose «Not now» isn't remembered.
+     */
+    case afterNotNow(wasRow: Bool
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCallTranslationGesture: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCallTranslationGesture: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCallTranslationGesture
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCallTranslationGesture {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .turnedOn(neverAnswered: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 2: return .assistantRow
+        
+        case 3: return .language(neverAnswered: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 4: return .inCall(isLanguage: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 5: return .afterNotNow(wasRow: try FfiConverterBool.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCallTranslationGesture, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .turnedOn(neverAnswered):
+            writeInt(&buf, Int32(1))
+            FfiConverterBool.write(neverAnswered, into: &buf)
+            
+        
+        case .assistantRow:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .language(neverAnswered):
+            writeInt(&buf, Int32(3))
+            FfiConverterBool.write(neverAnswered, into: &buf)
+            
+        
+        case let .inCall(isLanguage):
+            writeInt(&buf, Int32(4))
+            FfiConverterBool.write(isLanguage, into: &buf)
+            
+        
+        case let .afterNotNow(wasRow):
+            writeInt(&buf, Int32(5))
+            FfiConverterBool.write(wasRow, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTranslationGesture_lift(_ buf: RustBuffer) throws -> SpiralCallTranslationGesture {
+    return try FfiConverterTypeSpiralCallTranslationGesture.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCallTranslationGesture_lower(_ value: SpiralCallTranslationGesture) -> RustBuffer {
+    return FfiConverterTypeSpiralCallTranslationGesture.lower(value)
+}
+
+
+
+/**
  * What the app does next in a [`SpiralCallTranslationWrite`].
  */
 
 public enum SpiralCallTranslationStep: Equatable, Hashable {
     
     /**
-     * Read the room's tools, then `room_read`: first, again after a
-     * duplicate arm, and again before storing translation off.
+     * Read the room's tools, then `room_read`: first, and again whenever the
+     * store has to know what is armed now.
      */
     case readRoom
     /**
-     * Arm, then `armed`. On `409 ai-consent-required` ask for the person's
-     * AI consent the app's way, at most once per store, arm again if they
-     * allow, and answer with how that went: `AiNotAllowed` if they don't.
+     * Arm, then `armed`. On `409 ai-consent-required`, and only if
+     * `asks_for_ai`, ask for the person's AI consent the app's way, at most
+     * once per store: arm again if they allow and give that answer, or give
+     * `NotNow`. Without `asks_for_ai` give the answer as it came.
      */
-    case arm(agentId: String, language: String, replacesToolId: String?
+    case arm(agentId: String, language: String, replacesToolId: String?, asksForAi: Bool
     )
     /**
      * Turn it off, then `disabled`. Off means off: a store without a server
@@ -59210,18 +75640,29 @@ public enum SpiralCallTranslationStep: Equatable, Hashable {
     case disable(agentId: String, toolId: String
     )
     /**
-     * Keep `listen_language` on the device, or clear it: stored.
+     * Keep `listen_language` on the device, or clear it: stored. With
+     * `blocked` the person listens in it and their assistant doesn't
+     * translate: its row is off, with the reason. A device that can't keep the
+     * language makes a failure of it.
+     *
+     * With `remembers_not_now`, here and in the other two ends, they said «Not
+     * now» to a question that is put only once: the device keeps that, for the
+     * account and this version of the text, for the next `never_answered`.
      */
-    case store(listenLanguage: String?
+    case store(listenLanguage: String?, blocked: SpiralCallTranslationBlock?, remembersNotNow: Bool
     )
     /**
-     * The person didn't allow AI: nothing on the device, nothing said.
+     * The change was refused and their tool runs as it did: nothing on the
+     * device, the page as it was before, with the reason.
      */
-    case aiNotAllowed
+    case refused(block: SpiralCallTranslationBlock, remembersNotNow: Bool
+    )
     /**
-     * Failed: nothing on the device.
+     * Failed: nothing on the device but the «Not now», the page as it was
+     * before, and «Couldn't save this yet», whatever the server said.
      */
-    case failed
+    case failed(remembersNotNow: Bool
+    )
 
 
 
@@ -59245,18 +75686,20 @@ public struct FfiConverterTypeSpiralCallTranslationStep: FfiConverterRustBuffer 
         
         case 1: return .readRoom
         
-        case 2: return .arm(agentId: try FfiConverterString.read(from: &buf), language: try FfiConverterString.read(from: &buf), replacesToolId: try FfiConverterOptionString.read(from: &buf)
+        case 2: return .arm(agentId: try FfiConverterString.read(from: &buf), language: try FfiConverterString.read(from: &buf), replacesToolId: try FfiConverterOptionString.read(from: &buf), asksForAi: try FfiConverterBool.read(from: &buf)
         )
         
         case 3: return .disable(agentId: try FfiConverterString.read(from: &buf), toolId: try FfiConverterString.read(from: &buf)
         )
         
-        case 4: return .store(listenLanguage: try FfiConverterOptionString.read(from: &buf)
+        case 4: return .store(listenLanguage: try FfiConverterOptionString.read(from: &buf), blocked: try FfiConverterOptionTypeSpiralCallTranslationBlock.read(from: &buf), remembersNotNow: try FfiConverterBool.read(from: &buf)
         )
         
-        case 5: return .aiNotAllowed
+        case 5: return .refused(block: try FfiConverterTypeSpiralCallTranslationBlock.read(from: &buf), remembersNotNow: try FfiConverterBool.read(from: &buf)
+        )
         
-        case 6: return .failed
+        case 6: return .failed(remembersNotNow: try FfiConverterBool.read(from: &buf)
+        )
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -59270,11 +75713,12 @@ public struct FfiConverterTypeSpiralCallTranslationStep: FfiConverterRustBuffer 
             writeInt(&buf, Int32(1))
         
         
-        case let .arm(agentId,language,replacesToolId):
+        case let .arm(agentId,language,replacesToolId,asksForAi):
             writeInt(&buf, Int32(2))
             FfiConverterString.write(agentId, into: &buf)
             FfiConverterString.write(language, into: &buf)
             FfiConverterOptionString.write(replacesToolId, into: &buf)
+            FfiConverterBool.write(asksForAi, into: &buf)
             
         
         case let .disable(agentId,toolId):
@@ -59283,18 +75727,23 @@ public struct FfiConverterTypeSpiralCallTranslationStep: FfiConverterRustBuffer 
             FfiConverterString.write(toolId, into: &buf)
             
         
-        case let .store(listenLanguage):
+        case let .store(listenLanguage,blocked,remembersNotNow):
             writeInt(&buf, Int32(4))
             FfiConverterOptionString.write(listenLanguage, into: &buf)
+            FfiConverterOptionTypeSpiralCallTranslationBlock.write(blocked, into: &buf)
+            FfiConverterBool.write(remembersNotNow, into: &buf)
             
         
-        case .aiNotAllowed:
+        case let .refused(block,remembersNotNow):
             writeInt(&buf, Int32(5))
+            FfiConverterTypeSpiralCallTranslationBlock.write(block, into: &buf)
+            FfiConverterBool.write(remembersNotNow, into: &buf)
+            
         
-        
-        case .failed:
+        case let .failed(remembersNotNow):
             writeInt(&buf, Int32(6))
-        
+            FfiConverterBool.write(remembersNotNow, into: &buf)
+            
         }
     }
 }
@@ -59312,6 +75761,132 @@ public func FfiConverterTypeSpiralCallTranslationStep_lift(_ buf: RustBuffer) th
 #endif
 public func FfiConverterTypeSpiralCallTranslationStep_lower(_ value: SpiralCallTranslationStep) -> RustBuffer {
     return FfiConverterTypeSpiralCallTranslationStep.lower(value)
+}
+
+
+
+/**
+ * An event the capsule shows for a moment, with its one action.
+ */
+
+public enum SpiralCapsuleEvent: Equatable, Hashable {
+    
+    /**
+     * «Listen».
+     */
+    case available(language: String, producer: String, owner: String?
+    )
+    /**
+     * «Continue».
+     */
+    case stopped(language: String, producer: String, owner: String?, reason: SpiralTranslationStopKind
+    )
+    /**
+     * «Undo»: the app emits it from the controller's tool facts.
+     */
+    case toolSwitchedOn(language: String
+    )
+    case ownTranslating(language: String, speakers: [String]
+    )
+    /**
+     * «Change»; a confirmation has no action.
+     */
+    case translatingYou(language: String, producer: String, owner: String?, isConfirmation: Bool
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCapsuleEvent: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCapsuleEvent: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCapsuleEvent
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCapsuleEvent {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .available(language: try FfiConverterString.read(from: &buf), producer: try FfiConverterString.read(from: &buf), owner: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 2: return .stopped(language: try FfiConverterString.read(from: &buf), producer: try FfiConverterString.read(from: &buf), owner: try FfiConverterOptionString.read(from: &buf), reason: try FfiConverterTypeSpiralTranslationStopKind.read(from: &buf)
+        )
+        
+        case 3: return .toolSwitchedOn(language: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .ownTranslating(language: try FfiConverterString.read(from: &buf), speakers: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        case 5: return .translatingYou(language: try FfiConverterString.read(from: &buf), producer: try FfiConverterString.read(from: &buf), owner: try FfiConverterOptionString.read(from: &buf), isConfirmation: try FfiConverterBool.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCapsuleEvent, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .available(language,producer,owner):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(language, into: &buf)
+            FfiConverterString.write(producer, into: &buf)
+            FfiConverterOptionString.write(owner, into: &buf)
+            
+        
+        case let .stopped(language,producer,owner,reason):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(language, into: &buf)
+            FfiConverterString.write(producer, into: &buf)
+            FfiConverterOptionString.write(owner, into: &buf)
+            FfiConverterTypeSpiralTranslationStopKind.write(reason, into: &buf)
+            
+        
+        case let .toolSwitchedOn(language):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(language, into: &buf)
+            
+        
+        case let .ownTranslating(language,speakers):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(language, into: &buf)
+            FfiConverterSequenceString.write(speakers, into: &buf)
+            
+        
+        case let .translatingYou(language,producer,owner,isConfirmation):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(language, into: &buf)
+            FfiConverterString.write(producer, into: &buf)
+            FfiConverterOptionString.write(owner, into: &buf)
+            FfiConverterBool.write(isConfirmation, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCapsuleEvent_lift(_ buf: RustBuffer) throws -> SpiralCapsuleEvent {
+    return try FfiConverterTypeSpiralCapsuleEvent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCapsuleEvent_lower(_ value: SpiralCapsuleEvent) -> RustBuffer {
+    return FfiConverterTypeSpiralCapsuleEvent.lower(value)
 }
 
 
@@ -59688,6 +76263,239 @@ public func FfiConverterTypeSpiralCatalogResolution_lower(_ value: SpiralCatalog
 
 
 /**
+ * How reading a person's profile ended.
+ */
+
+public enum SpiralContactProfileAnswer: Equatable, Hashable {
+    
+    /**
+     * There is a profile.
+     */
+    case found
+    /**
+     * The homeserver refused: `ClientError.MatrixApi`'s `code`.
+     */
+    case refused(errcode: String
+    )
+    /**
+     * Any other error.
+     */
+    case noAnswer
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralContactProfileAnswer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralContactProfileAnswer: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralContactProfileAnswer
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralContactProfileAnswer {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .found
+        
+        case 2: return .refused(errcode: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .noAnswer
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralContactProfileAnswer, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .found:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .refused(errcode):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(errcode, into: &buf)
+            
+        
+        case .noAnswer:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralContactProfileAnswer_lift(_ buf: RustBuffer) throws -> SpiralContactProfileAnswer {
+    return try FfiConverterTypeSpiralContactProfileAnswer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralContactProfileAnswer_lower(_ value: SpiralContactProfileAnswer) -> RustBuffer {
+    return FfiConverterTypeSpiralContactProfileAnswer.lower(value)
+}
+
+
+
+/**
+ * What the app does with its store.
+ */
+
+public enum SpiralContactStoreChange: Equatable, Hashable, CustomDebugStringConvertible, CustomStringConvertible {
+    
+    /**
+     * Nothing.
+     */
+    case leave
+    /**
+     * It is emptied, the cursor and the memory too.
+     */
+    case empty
+    /**
+     * The matches and the cursor stay, and `memory` replaces the old one: the
+     * round failed before it had the phone book.
+     */
+    case remember(memory: String
+    )
+    /**
+     * It holds these and nothing else.
+     */
+    case write(
+        /**
+         * Where the next round goes on, to give back to `book`: a phone book
+         * of more numbers than a day allows is matched over several. It is the
+         * hash of a contact's number, so it is kept in the encrypted store
+         * with the matches, never in plain settings, and goes with
+         * them. None before any batch was answered.
+         */cursor: String?, 
+        /**
+         * To give to the next round (`SpiralPhoneLookupStart.memory`). Opaque,
+         * and kept as `cursor` is.
+         */memory: String, 
+        /**
+         * The `SpiralStoredContactMatch.id`s that stay as they are. One the
+         * store no longer holds stays removed.
+         */keep: [String], 
+        /**
+         * The matches to add, each under a new random id.
+         */add: [SpiralNewContactMatch]
+    )
+
+
+
+
+
+// The local Rust `Debug` implementation.
+public var debugDescription: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcontactstorechange_uniffi_trait_debug(
+            FfiConverterTypeSpiralContactStoreChange_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+// The local Rust `Display` implementation.
+public var description: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralcontactstorechange_uniffi_trait_display(
+            FfiConverterTypeSpiralContactStoreChange_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+}
+
+#if compiler(>=6)
+extension SpiralContactStoreChange: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralContactStoreChange: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralContactStoreChange
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralContactStoreChange {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .leave
+        
+        case 2: return .empty
+        
+        case 3: return .remember(memory: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .write(cursor: try FfiConverterOptionString.read(from: &buf), memory: try FfiConverterString.read(from: &buf), keep: try FfiConverterSequenceString.read(from: &buf), add: try FfiConverterSequenceTypeSpiralNewContactMatch.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralContactStoreChange, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .leave:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .empty:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .remember(memory):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(memory, into: &buf)
+            
+        
+        case let .write(cursor,memory,keep,add):
+            writeInt(&buf, Int32(4))
+            FfiConverterOptionString.write(cursor, into: &buf)
+            FfiConverterString.write(memory, into: &buf)
+            FfiConverterSequenceString.write(keep, into: &buf)
+            FfiConverterSequenceTypeSpiralNewContactMatch.write(add, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralContactStoreChange_lift(_ buf: RustBuffer) throws -> SpiralContactStoreChange {
+    return try FfiConverterTypeSpiralContactStoreChange.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralContactStoreChange_lower(_ value: SpiralContactStoreChange) -> RustBuffer {
+    return FfiConverterTypeSpiralContactStoreChange.lower(value)
+}
+
+
+
+/**
  * What makes packed bytes not a container.
  */
 
@@ -59820,6 +76628,84 @@ public func FfiConverterTypeSpiralContainerFault_lift(_ buf: RustBuffer) throws 
 #endif
 public func FfiConverterTypeSpiralContainerFault_lower(_ value: SpiralContainerFault) -> RustBuffer {
     return FfiConverterTypeSpiralContainerFault.lower(value)
+}
+
+
+
+/**
+ * Whether an agent translates my voice, and how.
+ */
+
+public enum SpiralCoversMe: Equatable, Hashable {
+    
+    case live(languages: [String]
+    )
+    /**
+     * The pocket interpreter's clips.
+     */
+    case interpreter(languages: [String]
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralCoversMe: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralCoversMe: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCoversMe
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralCoversMe {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .live(languages: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        case 2: return .interpreter(languages: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralCoversMe, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .live(languages):
+            writeInt(&buf, Int32(1))
+            FfiConverterSequenceString.write(languages, into: &buf)
+            
+        
+        case let .interpreter(languages):
+            writeInt(&buf, Int32(2))
+            FfiConverterSequenceString.write(languages, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCoversMe_lift(_ buf: RustBuffer) throws -> SpiralCoversMe {
+    return try FfiConverterTypeSpiralCoversMe.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralCoversMe_lower(_ value: SpiralCoversMe) -> RustBuffer {
+    return FfiConverterTypeSpiralCoversMe.lower(value)
 }
 
 
@@ -60097,6 +76983,245 @@ public func FfiConverterTypeSpiralDelivery_lower(_ value: SpiralDelivery) -> Rus
 
 
 /**
+ * Why a call's decline, a poll's vote or a poll's end was not sent. Nothing
+ * of it is in the room's send queue, whatever the case.
+ *
+ * The three encryption refusals are the ones `RawSendError` answers for a
+ * post's write, resolved the same way. `Transient` and `Failed` tell a
+ * failure worth trying again from one that isn't.
+ */
+public 
+enum SpiralDirectSendError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * A verified user (the sender included) has devices not signed by their
+     * identity. User ID to device IDs. Resolved by `Room::ignore_device_trust`
+     * with this map («Send anyway»); then send again.
+     */
+    case InsecureDevices(userDeviceMap: [String: [String]]
+    )
+    /**
+     * A user this device had verified has a new identity. Resolved by
+     * `Room::withdraw_verification` with these users, or by verifying them
+     * again; then send again.
+     */
+    case IdentityViolations(users: [String]
+    )
+    /**
+     * This device is not cross-signed, or cross-signing is not set up. Only
+     * the person's own verification resolves it.
+     */
+    case CrossVerificationRequired
+    /**
+     * Not sent for a reason that may pass: no network, a timeout, the
+     * server's own failure (5xx), a rate limit (429) or a request the server
+     * stopped waiting for (408), whatever body came with them, a token
+     * refresh that failed on the network, or the call's 20 s bound. A failed
+     * TLS handshake or an untrusted certificate is a network failure here
+     * too: nothing tells it apart, and the tries again are few, as they stop
+     * with the ring or the poll. Try again while it still matters: the
+     * decline while the call rings, the vote or the end while the poll is
+     * open.
+     *
+     * The event may have reached the server all the same (a timeout, a 5xx,
+     * the bound), and a try again sends it under a new transaction ID, so a
+     * second copy may land. For a decline that changes nothing: the call
+     * counts each person's decline once. For a vote, the person's latest
+     * vote counts: drop a pending try of an older vote once the person votes
+     * again, or the older one, landing later, replaces the new. For an end,
+     * the poll keeps the first end it meets and ignores the rest.
+     */
+    case Transient(msg: String
+    )
+    /**
+     * Not sent, and the same send won't do better: the server refused it
+     * (4xx but 408 and 429), refused the token's refresh, the event ID isn't
+     * one, the notification isn't a call or is the person's own. Don't try
+     * again.
+     */
+    case Failed(msg: String, details: String?
+    )
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension SpiralDirectSendError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralDirectSendError: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralDirectSendError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralDirectSendError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .InsecureDevices(
+            userDeviceMap: try FfiConverterDictionaryStringSequenceString.read(from: &buf)
+            )
+        case 2: return .IdentityViolations(
+            users: try FfiConverterSequenceString.read(from: &buf)
+            )
+        case 3: return .CrossVerificationRequired
+        case 4: return .Transient(
+            msg: try FfiConverterString.read(from: &buf)
+            )
+        case 5: return .Failed(
+            msg: try FfiConverterString.read(from: &buf), 
+            details: try FfiConverterOptionString.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralDirectSendError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case let .InsecureDevices(userDeviceMap):
+            writeInt(&buf, Int32(1))
+            FfiConverterDictionaryStringSequenceString.write(userDeviceMap, into: &buf)
+            
+        
+        case let .IdentityViolations(users):
+            writeInt(&buf, Int32(2))
+            FfiConverterSequenceString.write(users, into: &buf)
+            
+        
+        case .CrossVerificationRequired:
+            writeInt(&buf, Int32(3))
+        
+        
+        case let .Transient(msg):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(msg, into: &buf)
+            
+        
+        case let .Failed(msg,details):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(msg, into: &buf)
+            FfiConverterOptionString.write(details, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralDirectSendError_lift(_ buf: RustBuffer) throws -> SpiralDirectSendError {
+    return try FfiConverterTypeSpiralDirectSendError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralDirectSendError_lower(_ value: SpiralDirectSendError) -> RustBuffer {
+    return FfiConverterTypeSpiralDirectSendError.lower(value)
+}
+
+
+/**
+ * A chat that nobody named and nobody else is in.
+ */
+
+public enum SpiralEmptyChat: Equatable, Hashable {
+    
+    /**
+     * Nobody is known to have been in it.
+     */
+    case nobodyKnown
+    /**
+     * `names` were in it, or were invited and didn't come: one name, or up to
+     * five, joined by a comma.
+     */
+    case was(names: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralEmptyChat: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralEmptyChat: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralEmptyChat
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralEmptyChat {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .nobodyKnown
+        
+        case 2: return .was(names: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralEmptyChat, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .nobodyKnown:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .was(names):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(names, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralEmptyChat_lift(_ buf: RustBuffer) throws -> SpiralEmptyChat {
+    return try FfiConverterTypeSpiralEmptyChat.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralEmptyChat_lower(_ value: SpiralEmptyChat) -> RustBuffer {
+    return FfiConverterTypeSpiralEmptyChat.lower(value)
+}
+
+
+
+/**
  * Why an observed event was delivered.
  */
 
@@ -60180,6 +77305,75 @@ public func FfiConverterTypeSpiralEventOrigin_lift(_ buf: RustBuffer) throws -> 
 #endif
 public func FfiConverterTypeSpiralEventOrigin_lower(_ value: SpiralEventOrigin) -> RustBuffer {
     return FfiConverterTypeSpiralEventOrigin.lower(value)
+}
+
+
+
+/**
+ * What a failed delivery was.
+ */
+
+public enum SpiralFailedDelivery: Equatable, Hashable {
+    
+    case summary
+    case recording
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralFailedDelivery: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralFailedDelivery: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralFailedDelivery
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralFailedDelivery {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .summary
+        
+        case 2: return .recording
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralFailedDelivery, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .summary:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .recording:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFailedDelivery_lift(_ buf: RustBuffer) throws -> SpiralFailedDelivery {
+    return try FfiConverterTypeSpiralFailedDelivery.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralFailedDelivery_lower(_ value: SpiralFailedDelivery) -> RustBuffer {
+    return FfiConverterTypeSpiralFailedDelivery.lower(value)
 }
 
 
@@ -61150,6 +78344,293 @@ public func FfiConverterTypeSpiralNotifyKind_lower(_ value: SpiralNotifyKind) ->
 
 
 /**
+ * What to do with the account's stored text.
+ */
+
+public enum SpiralOwedEndsStore: Equatable, Hashable {
+    
+    /**
+     * Write it in place of what is there. Opaque.
+     */
+    case write(data: String
+    )
+    /**
+     * Remove it.
+     */
+    case remove
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralOwedEndsStore: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralOwedEndsStore: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralOwedEndsStore
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralOwedEndsStore {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .write(data: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .remove
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralOwedEndsStore, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .write(data):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(data, into: &buf)
+            
+        
+        case .remove:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwedEndsStore_lift(_ buf: RustBuffer) throws -> SpiralOwedEndsStore {
+    return try FfiConverterTypeSpiralOwedEndsStore.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwedEndsStore_lower(_ value: SpiralOwedEndsStore) -> RustBuffer {
+    return FfiConverterTypeSpiralOwedEndsStore.lower(value)
+}
+
+
+
+/**
+ * What is known of which agents are mine.
+ */
+
+public enum SpiralOwnAgents: Equatable, Hashable {
+    
+    /**
+     * Nothing: no list was ever read on this device, or it is gone.
+     */
+    case notRead
+    /**
+     * The list this device kept from another run, not read in this one. Who is
+     * in it is mine at once; who isn't may be mine too, added since, and the
+     * list settles it once it is read, also after the answer.
+     */
+    case kept(agents: [String]
+    )
+    /**
+     * The platform's list, read in this run. Empty, it says that I have none.
+     */
+    case read(agents: [String]
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralOwnAgents: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralOwnAgents: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralOwnAgents
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralOwnAgents {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .notRead
+        
+        case 2: return .kept(agents: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        case 3: return .read(agents: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralOwnAgents, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .notRead:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .kept(agents):
+            writeInt(&buf, Int32(2))
+            FfiConverterSequenceString.write(agents, into: &buf)
+            
+        
+        case let .read(agents):
+            writeInt(&buf, Int32(3))
+            FfiConverterSequenceString.write(agents, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwnAgents_lift(_ buf: RustBuffer) throws -> SpiralOwnAgents {
+    return try FfiConverterTypeSpiralOwnAgents.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwnAgents_lower(_ value: SpiralOwnAgents) -> RustBuffer {
+    return FfiConverterTypeSpiralOwnAgents.lower(value)
+}
+
+
+
+/**
+ * Where my own assistant stands.
+ */
+
+public enum SpiralOwnAssistantStage: Equatable, Hashable {
+    
+    /**
+     * The platform hasn't answered yet, or not yet which agents are mine.
+     */
+    case loading
+    /**
+     * The platform never answered, or not which agents are mine.
+     */
+    case unavailable
+    case inCall(agentMxid: String
+    )
+    case joining(agentMxid: String, sessionId: String?
+    )
+    case notInCall(agentId: String
+    )
+    /**
+     * The list of my agents was read, and none of them can come.
+     */
+    case noAssistant
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralOwnAssistantStage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralOwnAssistantStage: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralOwnAssistantStage
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralOwnAssistantStage {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .loading
+        
+        case 2: return .unavailable
+        
+        case 3: return .inCall(agentMxid: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .joining(agentMxid: try FfiConverterString.read(from: &buf), sessionId: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 5: return .notInCall(agentId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 6: return .noAssistant
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralOwnAssistantStage, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .loading:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .unavailable:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .inCall(agentMxid):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(agentMxid, into: &buf)
+            
+        
+        case let .joining(agentMxid,sessionId):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(agentMxid, into: &buf)
+            FfiConverterOptionString.write(sessionId, into: &buf)
+            
+        
+        case let .notInCall(agentId):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(agentId, into: &buf)
+            
+        
+        case .noAssistant:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwnAssistantStage_lift(_ buf: RustBuffer) throws -> SpiralOwnAssistantStage {
+    return try FfiConverterTypeSpiralOwnAssistantStage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralOwnAssistantStage_lower(_ value: SpiralOwnAssistantStage) -> RustBuffer {
+    return FfiConverterTypeSpiralOwnAssistantStage.lower(value)
+}
+
+
+
+/**
  * Why no container was packed: every reader would refuse it.
  */
 public 
@@ -61265,6 +78746,965 @@ public func FfiConverterTypeSpiralPackRefusal_lift(_ buf: RustBuffer) throws -> 
 public func FfiConverterTypeSpiralPackRefusal_lower(_ value: SpiralPackRefusal) -> RustBuffer {
     return FfiConverterTypeSpiralPackRefusal.lower(value)
 }
+
+
+/**
+ * How a request ended.
+ */
+
+public enum SpiralPhoneLookupAnswer: Equatable, Hashable, CustomDebugStringConvertible, CustomStringConvertible {
+    
+    /**
+     * Any answer, a refusal and a proxy's page too. `body` is whole, as it
+     * came: a cut one can't be read. `retry_after_s`: its `Retry-After` header
+     * in seconds, none without one; a date counts as none.
+     */
+    case http(status: UInt16, body: String, retryAfterS: UInt32? = nil
+    )
+    /**
+     * Offline, a timeout, a connection lost half way.
+     */
+    case noAnswer(mayHaveBeenSent: Bool
+    )
+    /**
+     * The app could not make the request.
+     */
+    case notSent
+    /**
+     * The account's server has no platform.
+     */
+    case noPlatform
+
+
+
+
+
+// The local Rust `Debug` implementation.
+public var debugDescription: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralphonelookupanswer_uniffi_trait_debug(
+            FfiConverterTypeSpiralPhoneLookupAnswer_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+// The local Rust `Display` implementation.
+public var description: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralphonelookupanswer_uniffi_trait_display(
+            FfiConverterTypeSpiralPhoneLookupAnswer_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+}
+
+#if compiler(>=6)
+extension SpiralPhoneLookupAnswer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPhoneLookupAnswer: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPhoneLookupAnswer
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPhoneLookupAnswer {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .http(status: try FfiConverterUInt16.read(from: &buf), body: try FfiConverterString.read(from: &buf), retryAfterS: try FfiConverterOptionUInt32.read(from: &buf)
+        )
+        
+        case 2: return .noAnswer(mayHaveBeenSent: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 3: return .notSent
+        
+        case 4: return .noPlatform
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPhoneLookupAnswer, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .http(status,body,retryAfterS):
+            writeInt(&buf, Int32(1))
+            FfiConverterUInt16.write(status, into: &buf)
+            FfiConverterString.write(body, into: &buf)
+            FfiConverterOptionUInt32.write(retryAfterS, into: &buf)
+            
+        
+        case let .noAnswer(mayHaveBeenSent):
+            writeInt(&buf, Int32(2))
+            FfiConverterBool.write(mayHaveBeenSent, into: &buf)
+            
+        
+        case .notSent:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .noPlatform:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneLookupAnswer_lift(_ buf: RustBuffer) throws -> SpiralPhoneLookupAnswer {
+    return try FfiConverterTypeSpiralPhoneLookupAnswer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneLookupAnswer_lower(_ value: SpiralPhoneLookupAnswer) -> RustBuffer {
+    return FfiConverterTypeSpiralPhoneLookupAnswer.lower(value)
+}
+
+
+
+/**
+ * Why a request to a phone route failed, by what the app or the person does
+ * next. The platform's own refusal is told by its problem type: a proxy's
+ * plain `429` or `503` is a `Server`.
+ */
+
+public enum SpiralPhoneLookupFailure: Equatable, Hashable {
+    
+    /**
+     * Phone numbers are off on this server, or it has no platform.
+     */
+    case unavailable
+    /**
+     * The account has no number of its own, or is held.
+     */
+    case numberRequired
+    /**
+     * A service account or an agent.
+     */
+    case notForThisAccount
+    /**
+     * More than what is left of the day; nothing was counted. The answer to a
+     * round's `Lookup` ends it as a `Matched` with numbers not asked about.
+     */
+    case quotaReached(remaining: UInt32?, resetsAtMs: Int64?
+    )
+    case batchTooLarge
+    /**
+     * The server could not read the request, or the app could not make it.
+     */
+    case invalidRequest
+    /**
+     * The token was refused, also after a refresh.
+     */
+    case unauthorized
+    /**
+     * No answer. `may_have_been_sent`: a lookup may have been counted.
+     */
+    case network(mayHaveBeenSent: Bool
+    )
+    /**
+     * Any other answer; without a `status`, a success that could not be read.
+     */
+    case server(status: UInt16?
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralPhoneLookupFailure: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPhoneLookupFailure: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPhoneLookupFailure
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPhoneLookupFailure {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .unavailable
+        
+        case 2: return .numberRequired
+        
+        case 3: return .notForThisAccount
+        
+        case 4: return .quotaReached(remaining: try FfiConverterOptionUInt32.read(from: &buf), resetsAtMs: try FfiConverterOptionInt64.read(from: &buf)
+        )
+        
+        case 5: return .batchTooLarge
+        
+        case 6: return .invalidRequest
+        
+        case 7: return .unauthorized
+        
+        case 8: return .network(mayHaveBeenSent: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 9: return .server(status: try FfiConverterOptionUInt16.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPhoneLookupFailure, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .unavailable:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .numberRequired:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .notForThisAccount:
+            writeInt(&buf, Int32(3))
+        
+        
+        case let .quotaReached(remaining,resetsAtMs):
+            writeInt(&buf, Int32(4))
+            FfiConverterOptionUInt32.write(remaining, into: &buf)
+            FfiConverterOptionInt64.write(resetsAtMs, into: &buf)
+            
+        
+        case .batchTooLarge:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .invalidRequest:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .unauthorized:
+            writeInt(&buf, Int32(7))
+        
+        
+        case let .network(mayHaveBeenSent):
+            writeInt(&buf, Int32(8))
+            FfiConverterBool.write(mayHaveBeenSent, into: &buf)
+            
+        
+        case let .server(status):
+            writeInt(&buf, Int32(9))
+            FfiConverterOptionUInt16.write(status, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneLookupFailure_lift(_ buf: RustBuffer) throws -> SpiralPhoneLookupFailure {
+    return try FfiConverterTypeSpiralPhoneLookupFailure.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneLookupFailure_lower(_ value: SpiralPhoneLookupFailure) -> RustBuffer {
+    return FfiConverterTypeSpiralPhoneLookupFailure.lower(value)
+}
+
+
+
+/**
+ * Why a round is made.
+ */
+
+public enum SpiralPhoneLookupReason: Equatable, Hashable {
+    
+    /**
+     * The person opened the list, or came back to it.
+     */
+    case opened
+    /**
+     * They asked for it: pulled the list down, tapped «Retry», or just let the
+     * app read their contacts. It asks for the whole phone book, as far as the
+     * day allows.
+     */
+    case refreshed
+    /**
+     * The phone book changed, or the session began: nobody is looking. The
+     * round makes no request and ends with `NothingToAsk`. Its `store`
+     * takes out the matches of contacts that are gone, so that a deleted
+     * contact's number isn't shown as somebody on Spiral any longer, and
+     * empties the store when the contacts may not be read any more.
+     */
+    case bookChanged
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralPhoneLookupReason: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPhoneLookupReason: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPhoneLookupReason
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPhoneLookupReason {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .opened
+        
+        case 2: return .refreshed
+        
+        case 3: return .bookChanged
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPhoneLookupReason, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .opened:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .refreshed:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .bookChanged:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneLookupReason_lift(_ buf: RustBuffer) throws -> SpiralPhoneLookupReason {
+    return try FfiConverterTypeSpiralPhoneLookupReason.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneLookupReason_lower(_ value: SpiralPhoneLookupReason) -> RustBuffer {
+    return FfiConverterTypeSpiralPhoneLookupReason.lower(value)
+}
+
+
+
+/**
+ * What a round came to.
+ */
+
+public enum SpiralPhoneLookupResult: Equatable, Hashable {
+    
+    /**
+     * The phone book was matched as far as the day allowed.
+     */
+    case matched(
+        /**
+         * The numbers of the phone book that no round has asked about yet, for
+         * want of quota: «the rest tomorrow». 0 once each had its turn, also
+         * when a second round of the day could ask nothing, and in a phone
+         * book of more numbers than a day allows.
+         */notAsked: UInt32, 
+        /**
+         * When the day's quota starts again, in UTC epoch milliseconds; only
+         * with numbers left.
+         */resetsAtMs: Int64?
+    )
+    /**
+     * Nothing was asked: the phone book was matched less than a day ago and
+     * has no new number, the day's quota is spent, or the last round
+     * failed a moment ago. The list is as it was, and what it says of the
+     * last round stays, its failure too. **The store may change all the
+     * same:** what left the phone book loses its match at once.
+     */
+    case nothingToAsk
+    /**
+     * The app may not read the phone book. Nothing was read or sent.
+     */
+    case noContactsPermission
+    /**
+     * The account has no number of its own, or may not look up now: offer
+     * «Add your number».
+     */
+    case numberRequired
+    /**
+     * Phone numbers are off on this server: hide the feature. The matches
+     * stay for when it is back; what was checked before it stands.
+     */
+    case unavailable
+    /**
+     * A service account or an agent.
+     */
+    case notForThisAccount
+    /**
+     * The phone book could not be read.
+     */
+    case bookUnreadable
+    /**
+     * A request failed. What was checked before it stands, and nothing is
+     * tried again.
+     */
+    case failed(failure: SpiralPhoneLookupFailure
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralPhoneLookupResult: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPhoneLookupResult: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPhoneLookupResult
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPhoneLookupResult {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .matched(notAsked: try FfiConverterUInt32.read(from: &buf), resetsAtMs: try FfiConverterOptionInt64.read(from: &buf)
+        )
+        
+        case 2: return .nothingToAsk
+        
+        case 3: return .noContactsPermission
+        
+        case 4: return .numberRequired
+        
+        case 5: return .unavailable
+        
+        case 6: return .notForThisAccount
+        
+        case 7: return .bookUnreadable
+        
+        case 8: return .failed(failure: try FfiConverterTypeSpiralPhoneLookupFailure.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPhoneLookupResult, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .matched(notAsked,resetsAtMs):
+            writeInt(&buf, Int32(1))
+            FfiConverterUInt32.write(notAsked, into: &buf)
+            FfiConverterOptionInt64.write(resetsAtMs, into: &buf)
+            
+        
+        case .nothingToAsk:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .noContactsPermission:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .numberRequired:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .unavailable:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .notForThisAccount:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .bookUnreadable:
+            writeInt(&buf, Int32(7))
+        
+        
+        case let .failed(failure):
+            writeInt(&buf, Int32(8))
+            FfiConverterTypeSpiralPhoneLookupFailure.write(failure, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneLookupResult_lift(_ buf: RustBuffer) throws -> SpiralPhoneLookupResult {
+    return try FfiConverterTypeSpiralPhoneLookupResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneLookupResult_lower(_ value: SpiralPhoneLookupResult) -> RustBuffer {
+    return FfiConverterTypeSpiralPhoneLookupResult.lower(value)
+}
+
+
+
+/**
+ * What the app does next.
+ */
+
+public enum SpiralPhoneLookupStep: Equatable, Hashable, CustomDebugStringConvertible, CustomStringConvertible {
+    
+    /**
+     * `GET /api/v1/me/phone`, then `status`.
+     */
+    case readStatus
+    /**
+     * Read the phone book and normalise its numbers, then `book`.
+     */
+    case readBook(
+        /**
+         * The region for a number written without a country code, ISO 3166
+         * alpha-2: the one of the person's own number, never the phone's. None
+         * lets only international forms through.
+         */region: String?
+    )
+    /**
+     * `POST /api/v1/contacts/lookup` with these `hashes`, once, then `answer`
+     * with the same `batch`. Keep the hashes nowhere else.
+     */
+    case lookup(batch: UInt32, hashes: [String]
+    )
+    /**
+     * The round is over.
+     */
+    case done(outcome: SpiralPhoneLookupOutcome
+    )
+
+
+
+
+
+// The local Rust `Debug` implementation.
+public var debugDescription: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralphonelookupstep_uniffi_trait_debug(
+            FfiConverterTypeSpiralPhoneLookupStep_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+// The local Rust `Display` implementation.
+public var description: String {
+    return try!  FfiConverterString.lift(
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_method_spiralphonelookupstep_uniffi_trait_display(
+            FfiConverterTypeSpiralPhoneLookupStep_lower(self),uniffiCallStatus
+    )
+}
+    )
+}
+}
+
+#if compiler(>=6)
+extension SpiralPhoneLookupStep: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPhoneLookupStep: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPhoneLookupStep
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPhoneLookupStep {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .readStatus
+        
+        case 2: return .readBook(region: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 3: return .lookup(batch: try FfiConverterUInt32.read(from: &buf), hashes: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        case 4: return .done(outcome: try FfiConverterTypeSpiralPhoneLookupOutcome.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPhoneLookupStep, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .readStatus:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .readBook(region):
+            writeInt(&buf, Int32(2))
+            FfiConverterOptionString.write(region, into: &buf)
+            
+        
+        case let .lookup(batch,hashes):
+            writeInt(&buf, Int32(3))
+            FfiConverterUInt32.write(batch, into: &buf)
+            FfiConverterSequenceString.write(hashes, into: &buf)
+            
+        
+        case let .done(outcome):
+            writeInt(&buf, Int32(4))
+            FfiConverterTypeSpiralPhoneLookupOutcome.write(outcome, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneLookupStep_lift(_ buf: RustBuffer) throws -> SpiralPhoneLookupStep {
+    return try FfiConverterTypeSpiralPhoneLookupStep.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPhoneLookupStep_lower(_ value: SpiralPhoneLookupStep) -> RustBuffer {
+    return FfiConverterTypeSpiralPhoneLookupStep.lower(value)
+}
+
+
+
+/**
+ * The glyph beside the line.
+ */
+
+public enum SpiralPillChip: Equatable, Hashable {
+    
+    case listening
+    /**
+     * At most two codes; `more` counts the rest.
+     */
+    case translation(codes: [String], more: UInt32
+    )
+    case originalVoice
+    case notes
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralPillChip: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPillChip: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPillChip
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPillChip {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .listening
+        
+        case 2: return .translation(codes: try FfiConverterSequenceString.read(from: &buf), more: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 3: return .originalVoice
+        
+        case 4: return .notes
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPillChip, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .listening:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .translation(codes,more):
+            writeInt(&buf, Int32(2))
+            FfiConverterSequenceString.write(codes, into: &buf)
+            FfiConverterUInt32.write(more, into: &buf)
+            
+        
+        case .originalVoice:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .notes:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPillChip_lift(_ buf: RustBuffer) throws -> SpiralPillChip {
+    return try FfiConverterTypeSpiralPillChip.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPillChip_lower(_ value: SpiralPillChip) -> RustBuffer {
+    return FfiConverterTypeSpiralPillChip.lower(value)
+}
+
+
+
+/**
+ * The pill's one line; `Identity` names whose agent it is.
+ */
+
+public enum SpiralPillLine: Equatable, Hashable {
+    
+    case joinsWhenAnswered
+    case leaving
+    case summaryNotSent
+    case recordingNotSaved
+    case translating
+    case translationPaused
+    case originalVoice
+    case listening
+    case takingNotes
+    case identity
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralPillLine: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPillLine: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPillLine
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPillLine {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .joinsWhenAnswered
+        
+        case 2: return .leaving
+        
+        case 3: return .summaryNotSent
+        
+        case 4: return .recordingNotSaved
+        
+        case 5: return .translating
+        
+        case 6: return .translationPaused
+        
+        case 7: return .originalVoice
+        
+        case 8: return .listening
+        
+        case 9: return .takingNotes
+        
+        case 10: return .identity
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPillLine, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .joinsWhenAnswered:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .leaving:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .summaryNotSent:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .recordingNotSaved:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .translating:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .translationPaused:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .originalVoice:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .listening:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .takingNotes:
+            writeInt(&buf, Int32(9))
+        
+        
+        case .identity:
+            writeInt(&buf, Int32(10))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPillLine_lift(_ buf: RustBuffer) throws -> SpiralPillLine {
+    return try FfiConverterTypeSpiralPillLine.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPillLine_lower(_ value: SpiralPillLine) -> RustBuffer {
+    return FfiConverterTypeSpiralPillLine.lower(value)
+}
+
+
+
+/**
+ * The pill's round slot.
+ */
+
+public enum SpiralPillSlot: Equatable, Hashable {
+    
+    case avatar(isDimmed: Bool
+    )
+    case failure
+    case paused
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralPillSlot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPillSlot: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPillSlot
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPillSlot {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .avatar(isDimmed: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 2: return .failure
+        
+        case 3: return .paused
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPillSlot, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .avatar(isDimmed):
+            writeInt(&buf, Int32(1))
+            FfiConverterBool.write(isDimmed, into: &buf)
+            
+        
+        case .failure:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .paused:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPillSlot_lift(_ buf: RustBuffer) throws -> SpiralPillSlot {
+    return try FfiConverterTypeSpiralPillSlot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPillSlot_lower(_ value: SpiralPillSlot) -> RustBuffer {
+    return FfiConverterTypeSpiralPillSlot.lower(value)
+}
+
 
 
 /**
@@ -61479,7 +79919,101 @@ public func FfiConverterTypeSpiralPostCapability_lower(_ value: SpiralPostCapabi
 
 
 /**
+ * Why no content of a post was built.
+ */
+public 
+enum SpiralPostContentRefusal: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * The post's content is past `spiral_post_content_max_bytes()`: it would
+     * not fit a homeserver's event once encrypted.
+     */
+    case TooLarge
+    /**
+     * The post and its file are not content every reader reads as a post.
+     */
+    case NotAPost
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension SpiralPostContentRefusal: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPostContentRefusal: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPostContentRefusal
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPostContentRefusal {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .TooLarge
+        case 2: return .NotAPost
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPostContentRefusal, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .TooLarge:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .NotAPost:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostContentRefusal_lift(_ buf: RustBuffer) throws -> SpiralPostContentRefusal {
+    return try FfiConverterTypeSpiralPostContentRefusal.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostContentRefusal_lower(_ value: SpiralPostContentRefusal) -> RustBuffer {
+    return FfiConverterTypeSpiralPostContentRefusal.lower(value)
+}
+
+
+/**
  * Why no edit of a post was built.
+ *
+ * After every refusal but `ReadFailed` and `TooLarge` an app reads the
+ * thread's live post again (`Room::spiral_post_live_post`): the read goes by
+ * the same rule and names no post that can't be updated, so the draft is
+ * offered as a new one. After those two it would name the same post: one says
+ * nothing of the post, the other is about the new content. So it does after a
+ * `NotAPost` that refused the new content rather than the event.
  */
 public 
 enum SpiralPostEditRefusal: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
@@ -61491,7 +80025,9 @@ enum SpiralPostEditRefusal: Swift.Error, Equatable, Hashable, Foundation.Localiz
      */
     case InvalidEventId
     /**
-     * The post and its file are not content every reader reads as a post.
+     * The new post and its file are not content every reader reads as a post
+     * (told before the event is read), or the event to replace is a message
+     * but no post.
      */
     case NotAPost
     /**
@@ -61517,7 +80053,8 @@ enum SpiralPostEditRefusal: Swift.Error, Equatable, Hashable, Foundation.Localiz
      */
     case Redacted
     /**
-     * The event is no message: a state event, or another type.
+     * The event is no message (a state event, or another type), or a post
+     * sent in the clear in a room that is encrypted now.
      */
     case NotEditable
 
@@ -61807,6 +80344,94 @@ public func FfiConverterTypeSpiralPostMountVerdict_lift(_ buf: RustBuffer) throw
 #endif
 public func FfiConverterTypeSpiralPostMountVerdict_lower(_ value: SpiralPostMountVerdict) -> RustBuffer {
     return FfiConverterTypeSpiralPostMountVerdict.lower(value)
+}
+
+
+
+/**
+ * Whether a post runs, by how it came and by its room's encryption.
+ */
+
+public enum SpiralPostOpening: Equatable, Hashable {
+    
+    /**
+     * It runs.
+     */
+    case opens
+    /**
+     * It came in the clear, and this device doesn't know yet whether the room
+     * is encrypted: the card waits as it does while loading, and the post
+     * neither runs nor is refused.
+     */
+    case roomNotKnown
+    /**
+     * It came in the clear in an encrypted room, where a server can write one
+     * with anybody's name on it: it doesn't run.
+     */
+    case sentInClear
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralPostOpening: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralPostOpening: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPostOpening
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralPostOpening {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .opens
+        
+        case 2: return .roomNotKnown
+        
+        case 3: return .sentInClear
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralPostOpening, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .opens:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .roomNotKnown:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .sentInClear:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostOpening_lift(_ buf: RustBuffer) throws -> SpiralPostOpening {
+    return try FfiConverterTypeSpiralPostOpening.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralPostOpening_lower(_ value: SpiralPostOpening) -> RustBuffer {
+    return FfiConverterTypeSpiralPostOpening.lower(value)
 }
 
 
@@ -62434,6 +81059,194 @@ public func FfiConverterTypeSpiralReadVerdict_lower(_ value: SpiralReadVerdict) 
 
 
 /**
+ * The recording cover's phase.
+ */
+
+public enum SpiralRecordingCoverPhase: Equatable, Hashable {
+    
+    /**
+     * Someone else's assistant records: dimmed «Recording», a tap says who.
+     */
+    case recording
+    /**
+     * Theirs stopped: «Continue».
+     */
+    case stopped
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralRecordingCoverPhase: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralRecordingCoverPhase: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralRecordingCoverPhase
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralRecordingCoverPhase {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .recording
+        
+        case 2: return .stopped
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralRecordingCoverPhase, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .recording:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .stopped:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRecordingCoverPhase_lift(_ buf: RustBuffer) throws -> SpiralRecordingCoverPhase {
+    return try FfiConverterTypeSpiralRecordingCoverPhase.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRecordingCoverPhase_lower(_ value: SpiralRecordingCoverPhase) -> RustBuffer {
+    return FfiConverterTypeSpiralRecordingCoverPhase.lower(value)
+}
+
+
+
+/**
+ * Why a recovery key didn't open the account's secrets.
+ */
+public 
+enum SpiralRecoveryError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * It isn't the account's key, or no recovery key at all, or the account
+     * has none that one could match. The only failure that lets an app call
+     * the key wrong.
+     */
+    case KeyRefused
+    /**
+     * The key is right and opened the account's secrets, but one of them is
+     * of no use here: it is stale or can't be read. Trying again mends
+     * nothing, and the key isn't to be called wrong. The device may still be
+     * unverified: the cross-signing secrets come first. So a sign-in goes on
+     * by the verification state, never by this error alone. (An account whose key
+     * description has no MAC, which ours never lack, opens to any key, and a
+     * wrong one ends here.)
+     */
+    case SecretsNotImported(errorMessage: String
+    )
+    /**
+     * Nothing is known against the key: the network, the server, what the
+     * account keeps there or this device's store failed. The person can try
+     * the same key again.
+     */
+    case NotDone(errorMessage: String
+    )
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension SpiralRecoveryError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralRecoveryError: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralRecoveryError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralRecoveryError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .KeyRefused
+        case 2: return .SecretsNotImported(
+            errorMessage: try FfiConverterString.read(from: &buf)
+            )
+        case 3: return .NotDone(
+            errorMessage: try FfiConverterString.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralRecoveryError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .KeyRefused:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .SecretsNotImported(errorMessage):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(errorMessage, into: &buf)
+            
+        
+        case let .NotDone(errorMessage):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(errorMessage, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRecoveryError_lift(_ buf: RustBuffer) throws -> SpiralRecoveryError {
+    return try FfiConverterTypeSpiralRecoveryError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRecoveryError_lower(_ value: SpiralRecoveryError) -> RustBuffer {
+    return FfiConverterTypeSpiralRecoveryError.lower(value)
+}
+
+
+/**
  * Why a lost write is not sent again. The app shows the same notice for
  * each; the reason is for logs and the vectors.
  */
@@ -62560,7 +81373,97 @@ public func FfiConverterTypeSpiralResendRefusal_lower(_ value: SpiralResendRefus
 
 
 /**
- * Why `spiral_post_seed_check` refused a seed before the thread's root.
+ * Where an incoming ring stands: `Room::spiral_ring_state`.
+ */
+
+public enum SpiralRingState: Equatable, Hashable {
+    
+    /**
+     * The room has a live call: keep ringing.
+     */
+    case live
+    /**
+     * The caller left the call or the room at or after the ring, and no
+     * call is left: stop ringing.
+     */
+    case ended
+    /**
+     * No call, and nothing says the caller left since the ring: the call's
+     * state hasn't reached this device yet. Keep ringing until the ring's
+     * own lifetime ends.
+     */
+    case notSyncedYet
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralRingState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralRingState: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralRingState
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralRingState {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .live
+        
+        case 2: return .ended
+        
+        case 3: return .notSyncedYet
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralRingState, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .live:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .ended:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .notSyncedYet:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRingState_lift(_ buf: RustBuffer) throws -> SpiralRingState {
+    return try FfiConverterTypeSpiralRingState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralRingState_lower(_ value: SpiralRingState) -> RustBuffer {
+    return FfiConverterTypeSpiralRingState.lower(value)
+}
+
+
+
+/**
+ * Why a seed doesn't go, said by `spiral_post_seed_pack`,
+ * `spiral_post_seed_check` and `spiral_post_seed_file_check` before the
+ * thread's root is sent.
  */
 public 
 enum SpiralSeedRefusal: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
@@ -62572,9 +81475,22 @@ enum SpiralSeedRefusal: Swift.Error, Equatable, Hashable, Foundation.LocalizedEr
      */
     case NoCode
     /**
-     * The seed would not fit a homeserver's event once encrypted.
+     * The source is past `spiral_post_seed_source_max_bytes()`.
+     */
+    case SourceTooLarge(
+        /**
+         * How many bytes it has.
+         */byteCount: UInt64
+    )
+    /**
+     * The seed's words would not fit a homeserver's event once encrypted.
      */
     case TooLarge
+    /**
+     * The upload's file is not one a seed names: not an encrypted file of
+     * version 2 on the homeserver, or past 1,024 bytes.
+     */
+    case BadFile
 
     
 
@@ -62605,7 +81521,11 @@ public struct FfiConverterTypeSpiralSeedRefusal: FfiConverterRustBuffer {
 
         
         case 1: return .NoCode
-        case 2: return .TooLarge
+        case 2: return .SourceTooLarge(
+            byteCount: try FfiConverterUInt64.read(from: &buf)
+            )
+        case 3: return .TooLarge
+        case 4: return .BadFile
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -62622,8 +81542,17 @@ public struct FfiConverterTypeSpiralSeedRefusal: FfiConverterRustBuffer {
             writeInt(&buf, Int32(1))
         
         
-        case .TooLarge:
+        case let .SourceTooLarge(byteCount):
             writeInt(&buf, Int32(2))
+            FfiConverterUInt64.write(byteCount, into: &buf)
+            
+        
+        case .TooLarge:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .BadFile:
+            writeInt(&buf, Int32(4))
         
         }
     }
@@ -62643,6 +81572,71 @@ public func FfiConverterTypeSpiralSeedRefusal_lift(_ buf: RustBuffer) throws -> 
 public func FfiConverterTypeSpiralSeedRefusal_lower(_ value: SpiralSeedRefusal) -> RustBuffer {
     return FfiConverterTypeSpiralSeedRefusal.lower(value)
 }
+
+
+/**
+ * Why «Start translation» waits.
+ */
+
+public enum SpiralStartTranslationDisabled: Equatable, Hashable {
+    
+    /**
+     * Nobody else is in the call.
+     */
+    case alone
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralStartTranslationDisabled: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralStartTranslationDisabled: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralStartTranslationDisabled
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralStartTranslationDisabled {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .alone
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralStartTranslationDisabled, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .alone:
+            writeInt(&buf, Int32(1))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralStartTranslationDisabled_lift(_ buf: RustBuffer) throws -> SpiralStartTranslationDisabled {
+    return try FfiConverterTypeSpiralStartTranslationDisabled.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralStartTranslationDisabled_lower(_ value: SpiralStartTranslationDisabled) -> RustBuffer {
+    return FfiConverterTypeSpiralStartTranslationDisabled.lower(value)
+}
+
 
 
 /**
@@ -64177,6 +83171,693 @@ public func FfiConverterTypeSpiralToolsRowLine_lower(_ value: SpiralToolsRowLine
 
 
 /**
+ * An item of the 文A menu, in order.
+ */
+
+public enum SpiralTranslateMenuItem: Equatable, Hashable {
+    
+    case original(isSelected: Bool
+    )
+    case track(language: String, isSelected: Bool
+    )
+    /**
+     * «Continue» with my own assistant, once it can.
+     */
+    case stopped(language: String, canContinue: Bool
+    )
+    case own(isRunning: Bool
+    )
+    case spokenLanguage(language: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralTranslateMenuItem: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslateMenuItem: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralTranslateMenuItem
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslateMenuItem {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .original(isSelected: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 2: return .track(language: try FfiConverterString.read(from: &buf), isSelected: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 3: return .stopped(language: try FfiConverterString.read(from: &buf), canContinue: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 4: return .own(isRunning: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 5: return .spokenLanguage(language: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralTranslateMenuItem, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .original(isSelected):
+            writeInt(&buf, Int32(1))
+            FfiConverterBool.write(isSelected, into: &buf)
+            
+        
+        case let .track(language,isSelected):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(language, into: &buf)
+            FfiConverterBool.write(isSelected, into: &buf)
+            
+        
+        case let .stopped(language,canContinue):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(language, into: &buf)
+            FfiConverterBool.write(canContinue, into: &buf)
+            
+        
+        case let .own(isRunning):
+            writeInt(&buf, Int32(4))
+            FfiConverterBool.write(isRunning, into: &buf)
+            
+        
+        case let .spokenLanguage(language):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(language, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslateMenuItem_lift(_ buf: RustBuffer) throws -> SpiralTranslateMenuItem {
+    return try FfiConverterTypeSpiralTranslateMenuItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslateMenuItem_lower(_ value: SpiralTranslateMenuItem) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslateMenuItem.lower(value)
+}
+
+
+
+/**
+ * The translation's one action.
+ */
+
+public enum SpiralTranslationAction: Equatable, Hashable {
+    
+    case start(disabled: SpiralStartTranslationDisabled?
+    )
+    case stop
+    case translateInto(language: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralTranslationAction: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationAction: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralTranslationAction
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationAction {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .start(disabled: try FfiConverterOptionTypeSpiralStartTranslationDisabled.read(from: &buf)
+        )
+        
+        case 2: return .stop
+        
+        case 3: return .translateInto(language: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralTranslationAction, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .start(disabled):
+            writeInt(&buf, Int32(1))
+            FfiConverterOptionTypeSpiralStartTranslationDisabled.write(disabled, into: &buf)
+            
+        
+        case .stop:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .translateInto(language):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(language, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationAction_lift(_ buf: RustBuffer) throws -> SpiralTranslationAction {
+    return try FfiConverterTypeSpiralTranslationAction.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationAction_lower(_ value: SpiralTranslationAction) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationAction.lower(value)
+}
+
+
+
+/**
+ * Where my assistant is, for the translation's action.
+ */
+
+public enum SpiralTranslationActionStage: Equatable, Hashable {
+    
+    case inCall
+    case notInCall
+    /**
+     * Loading, unavailable, joining or none.
+     */
+    case other
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralTranslationActionStage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationActionStage: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralTranslationActionStage
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationActionStage {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .inCall
+        
+        case 2: return .notInCall
+        
+        case 3: return .other
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralTranslationActionStage, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .inCall:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .notInCall:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .other:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationActionStage_lift(_ buf: RustBuffer) throws -> SpiralTranslationActionStage {
+    return try FfiConverterTypeSpiralTranslationActionStage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationActionStage_lower(_ value: SpiralTranslationActionStage) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationActionStage.lower(value)
+}
+
+
+
+/**
+ * Why one's own assistant can't produce a translation now.
+ */
+
+public enum SpiralTranslationBlock: Equatable, Hashable {
+    
+    case noAssistant
+    case aiConsentOwner
+    case aiConsentRoom
+    case paused
+    case limit
+    /**
+     * The Call translation cap paused translation.
+     */
+    case translationPaused
+    /**
+     * The assistant talks: talking and translating exclude each other.
+     */
+    case talking
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralTranslationBlock: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationBlock: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralTranslationBlock
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationBlock {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .noAssistant
+        
+        case 2: return .aiConsentOwner
+        
+        case 3: return .aiConsentRoom
+        
+        case 4: return .paused
+        
+        case 5: return .limit
+        
+        case 6: return .translationPaused
+        
+        case 7: return .talking
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralTranslationBlock, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .noAssistant:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .aiConsentOwner:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .aiConsentRoom:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .paused:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .limit:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .translationPaused:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .talking:
+            writeInt(&buf, Int32(7))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationBlock_lift(_ buf: RustBuffer) throws -> SpiralTranslationBlock {
+    return try FfiConverterTypeSpiralTranslationBlock.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationBlock_lower(_ value: SpiralTranslationBlock) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationBlock.lower(value)
+}
+
+
+
+
+public enum SpiralTranslationRefusalReason: Equatable, Hashable {
+    
+    case aiLimit
+    /**
+     * Also any reason newer than this build.
+     */
+    case translationPaused
+    case callCap
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralTranslationRefusalReason: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationRefusalReason: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralTranslationRefusalReason
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationRefusalReason {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .aiLimit
+        
+        case 2: return .translationPaused
+        
+        case 3: return .callCap
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralTranslationRefusalReason, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .aiLimit:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .translationPaused:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .callCap:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationRefusalReason_lift(_ buf: RustBuffer) throws -> SpiralTranslationRefusalReason {
+    return try FfiConverterTypeSpiralTranslationRefusalReason.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationRefusalReason_lower(_ value: SpiralTranslationRefusalReason) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationRefusalReason.lower(value)
+}
+
+
+
+/**
+ * Who turned the translation on.
+ */
+
+public enum SpiralTranslationSource: Equatable, Hashable {
+    
+    case override
+    case roomTool
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralTranslationSource: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationSource: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralTranslationSource
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationSource {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .override
+        
+        case 2: return .roomTool
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralTranslationSource, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .override:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .roomTool:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationSource_lift(_ buf: RustBuffer) throws -> SpiralTranslationSource {
+    return try FfiConverterTypeSpiralTranslationSource.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationSource_lower(_ value: SpiralTranslationSource) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationSource.lower(value)
+}
+
+
+
+/**
+ * Why a translation stopped, as the capsule names it.
+ */
+
+public enum SpiralTranslationStopKind: Equatable, Hashable {
+    
+    case owner
+    case ownerLeft
+    /**
+     * The AI limit, the Call translation cap or the call's cap.
+     */
+    case limit
+    /**
+     * Anything else, a newer reason included.
+     */
+    case ended
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralTranslationStopKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationStopKind: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralTranslationStopKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationStopKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .owner
+        
+        case 2: return .ownerLeft
+        
+        case 3: return .limit
+        
+        case 4: return .ended
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralTranslationStopKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .owner:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .ownerLeft:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .limit:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .ended:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationStopKind_lift(_ buf: RustBuffer) throws -> SpiralTranslationStopKind {
+    return try FfiConverterTypeSpiralTranslationStopKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationStopKind_lower(_ value: SpiralTranslationStopKind) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationStopKind.lower(value)
+}
+
+
+
+/**
+ * A translation's style.
+ */
+
+public enum SpiralTranslationStyle: Equatable, Hashable {
+    
+    /**
+     * The pocket interpreter.
+     */
+    case consecutive
+    case simultaneous
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralTranslationStyle: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralTranslationStyle: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralTranslationStyle
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralTranslationStyle {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .consecutive
+        
+        case 2: return .simultaneous
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralTranslationStyle, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .consecutive:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .simultaneous:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationStyle_lift(_ buf: RustBuffer) throws -> SpiralTranslationStyle {
+    return try FfiConverterTypeSpiralTranslationStyle.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralTranslationStyle_lower(_ value: SpiralTranslationStyle) -> RustBuffer {
+    return FfiConverterTypeSpiralTranslationStyle.lower(value)
+}
+
+
+
+/**
  * When a tool runs (`TriggerKind`).
  */
 
@@ -64257,6 +83938,374 @@ public func FfiConverterTypeSpiralTriggerKind_lift(_ buf: RustBuffer) throws -> 
 #endif
 public func FfiConverterTypeSpiralTriggerKind_lower(_ value: SpiralTriggerKind) -> RustBuffer {
     return FfiConverterTypeSpiralTriggerKind.lower(value)
+}
+
+
+
+/**
+ * Why asking another person to verify, accepting their request, starting to
+ * compare or approving failed.
+ */
+public 
+enum SpiralVerificationError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * Encryption refused the send because of the person's own devices, those
+     * in `device_ids`: their identity hasn't signed them, so nothing
+     * encrypted goes out, the verification included. Not a word about the
+     * other person. The way out is the person's own: confirm the device, or
+     * sign it out; then ask again: a verification refused halfway isn't
+     * picked up where it was, and a request that couldn't be accepted can't
+     * be accepted a second time.
+     */
+    case OwnDevicesUnconfirmed(deviceIds: [String]
+    )
+    /**
+     * Anything else, as `ClientError` told it.
+     */
+    case Generic(msg: String, details: String?
+    )
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension SpiralVerificationError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralVerificationError: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralVerificationError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralVerificationError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .OwnDevicesUnconfirmed(
+            deviceIds: try FfiConverterSequenceString.read(from: &buf)
+            )
+        case 2: return .Generic(
+            msg: try FfiConverterString.read(from: &buf), 
+            details: try FfiConverterOptionString.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralVerificationError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case let .OwnDevicesUnconfirmed(deviceIds):
+            writeInt(&buf, Int32(1))
+            FfiConverterSequenceString.write(deviceIds, into: &buf)
+            
+        
+        case let .Generic(msg,details):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(msg, into: &buf)
+            FfiConverterOptionString.write(details, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralVerificationError_lift(_ buf: RustBuffer) throws -> SpiralVerificationError {
+    return try FfiConverterTypeSpiralVerificationError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralVerificationError_lower(_ value: SpiralVerificationError) -> RustBuffer {
+    return FfiConverterTypeSpiralVerificationError.lower(value)
+}
+
+
+
+public enum SpiralVoiceJoinCheck: Equatable, Hashable {
+    
+    case ok
+    case paused
+    case aiConsentOwner
+    case askToJoin
+    case aiConsentRoom
+    case budgetReached
+    case categoryPaused(pause: SpiralAgentPause?
+    )
+    case unknown
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralVoiceJoinCheck: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralVoiceJoinCheck: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralVoiceJoinCheck
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralVoiceJoinCheck {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .ok
+        
+        case 2: return .paused
+        
+        case 3: return .aiConsentOwner
+        
+        case 4: return .askToJoin
+        
+        case 5: return .aiConsentRoom
+        
+        case 6: return .budgetReached
+        
+        case 7: return .categoryPaused(pause: try FfiConverterOptionTypeSpiralAgentPause.read(from: &buf)
+        )
+        
+        case 8: return .unknown
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralVoiceJoinCheck, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .ok:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .paused:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .aiConsentOwner:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .askToJoin:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .aiConsentRoom:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .budgetReached:
+            writeInt(&buf, Int32(6))
+        
+        
+        case let .categoryPaused(pause):
+            writeInt(&buf, Int32(7))
+            FfiConverterOptionTypeSpiralAgentPause.write(pause, into: &buf)
+            
+        
+        case .unknown:
+            writeInt(&buf, Int32(8))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralVoiceJoinCheck_lift(_ buf: RustBuffer) throws -> SpiralVoiceJoinCheck {
+    return try FfiConverterTypeSpiralVoiceJoinCheck.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralVoiceJoinCheck_lower(_ value: SpiralVoiceJoinCheck) -> RustBuffer {
+    return FfiConverterTypeSpiralVoiceJoinCheck.lower(value)
+}
+
+
+
+/**
+ * A session's switch.
+ */
+
+public enum SpiralVoiceSwitch: Equatable, Hashable {
+    
+    case recording
+    case summary
+    case conversation
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralVoiceSwitch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralVoiceSwitch: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralVoiceSwitch
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralVoiceSwitch {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .recording
+        
+        case 2: return .summary
+        
+        case 3: return .conversation
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralVoiceSwitch, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .recording:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .summary:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .conversation:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralVoiceSwitch_lift(_ buf: RustBuffer) throws -> SpiralVoiceSwitch {
+    return try FfiConverterTypeSpiralVoiceSwitch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralVoiceSwitch_lower(_ value: SpiralVoiceSwitch) -> RustBuffer {
+    return FfiConverterTypeSpiralVoiceSwitch.lower(value)
+}
+
+
+
+/**
+ * A translation to turn on.
+ */
+
+public enum SpiralVoiceTranslationParams: Equatable, Hashable {
+    
+    case forLanguage(language: String
+    )
+    /**
+     * `[mine, neighbour]`, exactly two.
+     */
+    case pocket(pair: [String]
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SpiralVoiceTranslationParams: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpiralVoiceTranslationParams: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralVoiceTranslationParams
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpiralVoiceTranslationParams {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .forLanguage(language: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .pocket(pair: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SpiralVoiceTranslationParams, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .forLanguage(language):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(language, into: &buf)
+            
+        
+        case let .pocket(pair):
+            writeInt(&buf, Int32(2))
+            FfiConverterSequenceString.write(pair, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralVoiceTranslationParams_lift(_ buf: RustBuffer) throws -> SpiralVoiceTranslationParams {
+    return try FfiConverterTypeSpiralVoiceTranslationParams.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpiralVoiceTranslationParams_lower(_ value: SpiralVoiceTranslationParams) -> RustBuffer {
+    return FfiConverterTypeSpiralVoiceTranslationParams.lower(value)
 }
 
 
@@ -67960,6 +88009,141 @@ public func FfiConverterCallbackInterfaceDuplicateKeyUploadErrorListener_lower(_
 
 
 
+public protocol EffectiveRetentionListener: AnyObject, Sendable {
+    
+    func call(retention: RoomRetentionPolicy?) 
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceEffectiveRetentionListener {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceEffectiveRetentionListener = UniffiVTableCallbackInterfaceEffectiveRetentionListener(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceEffectiveRetentionListener.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface EffectiveRetentionListener: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceEffectiveRetentionListener.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface EffectiveRetentionListener: handle missing in uniffiClone")
+            }
+        },
+        call: { (
+            uniffiHandle: UInt64,
+            retention: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceEffectiveRetentionListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.call(
+                     retention: try FfiConverterOptionTypeRoomRetentionPolicy.lift(retention)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceEffectiveRetentionListener> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceEffectiveRetentionListener>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitEffectiveRetentionListener() {
+    uniffi_matrix_sdk_ffi_fn_init_callback_vtable_effectiveretentionlistener(UniffiCallbackInterfaceEffectiveRetentionListener.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceEffectiveRetentionListener {
+    fileprivate static let handleMap = UniffiHandleMap<EffectiveRetentionListener>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceEffectiveRetentionListener : FfiConverter {
+    typealias SwiftType = EffectiveRetentionListener
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceEffectiveRetentionListener_lift(_ handle: UInt64) throws -> EffectiveRetentionListener {
+    return try FfiConverterCallbackInterfaceEffectiveRetentionListener.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceEffectiveRetentionListener_lower(_ v: EffectiveRetentionListener) -> UInt64 {
+    return FfiConverterCallbackInterfaceEffectiveRetentionListener.lower(v)
+}
+
+
+
+
 public protocol EnableRecoveryProgressListener: AnyObject, Sendable {
     
     func onUpdate(status: EnableRecoveryProgress) 
@@ -68090,6 +88274,141 @@ public func FfiConverterCallbackInterfaceEnableRecoveryProgressListener_lift(_ h
 #endif
 public func FfiConverterCallbackInterfaceEnableRecoveryProgressListener_lower(_ v: EnableRecoveryProgressListener) -> UInt64 {
     return FfiConverterCallbackInterfaceEnableRecoveryProgressListener.lower(v)
+}
+
+
+
+
+public protocol FullyReadEventIdListener: AnyObject, Sendable {
+    
+    func onUpdate(eventId: String?) 
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceFullyReadEventIdListener {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceFullyReadEventIdListener = UniffiVTableCallbackInterfaceFullyReadEventIdListener(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceFullyReadEventIdListener.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface FullyReadEventIdListener: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceFullyReadEventIdListener.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface FullyReadEventIdListener: handle missing in uniffiClone")
+            }
+        },
+        onUpdate: { (
+            uniffiHandle: UInt64,
+            eventId: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceFullyReadEventIdListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onUpdate(
+                     eventId: try FfiConverterOptionString.lift(eventId)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceFullyReadEventIdListener> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceFullyReadEventIdListener>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitFullyReadEventIdListener() {
+    uniffi_matrix_sdk_ffi_fn_init_callback_vtable_fullyreadeventidlistener(UniffiCallbackInterfaceFullyReadEventIdListener.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceFullyReadEventIdListener {
+    fileprivate static let handleMap = UniffiHandleMap<FullyReadEventIdListener>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceFullyReadEventIdListener : FfiConverter {
+    typealias SwiftType = FullyReadEventIdListener
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceFullyReadEventIdListener_lift(_ handle: UInt64) throws -> FullyReadEventIdListener {
+    return try FfiConverterCallbackInterfaceFullyReadEventIdListener.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceFullyReadEventIdListener_lower(_ v: FullyReadEventIdListener) -> UInt64 {
+    return FfiConverterCallbackInterfaceFullyReadEventIdListener.lower(v)
 }
 
 
@@ -71232,6 +91551,143 @@ public func FfiConverterCallbackInterfaceRoomListServiceSyncIndicatorListener_lo
 
 
 /**
+ * A listener for the updates of a room's members, registered with
+ * [`Room::subscribe_to_members_updates`].
+ */
+public protocol RoomMembersUpdatesListener: AnyObject, Sendable {
+    
+    func onUpdate() 
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceRoomMembersUpdatesListener {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceRoomMembersUpdatesListener = UniffiVTableCallbackInterfaceRoomMembersUpdatesListener(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceRoomMembersUpdatesListener.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface RoomMembersUpdatesListener: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceRoomMembersUpdatesListener.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface RoomMembersUpdatesListener: handle missing in uniffiClone")
+            }
+        },
+        onUpdate: { (
+            uniffiHandle: UInt64,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceRoomMembersUpdatesListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onUpdate(
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceRoomMembersUpdatesListener> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceRoomMembersUpdatesListener>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitRoomMembersUpdatesListener() {
+    uniffi_matrix_sdk_ffi_fn_init_callback_vtable_roommembersupdateslistener(UniffiCallbackInterfaceRoomMembersUpdatesListener.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceRoomMembersUpdatesListener {
+    fileprivate static let handleMap = UniffiHandleMap<RoomMembersUpdatesListener>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceRoomMembersUpdatesListener : FfiConverter {
+    typealias SwiftType = RoomMembersUpdatesListener
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceRoomMembersUpdatesListener_lift(_ handle: UInt64) throws -> RoomMembersUpdatesListener {
+    return try FfiConverterCallbackInterfaceRoomMembersUpdatesListener.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceRoomMembersUpdatesListener_lower(_ v: RoomMembersUpdatesListener) -> UInt64 {
+    return FfiConverterCallbackInterfaceRoomMembersUpdatesListener.lower(v)
+}
+
+
+
+
+/**
  * A listener for the message-like events of a single type, registered with
  * [`Room::subscribe_to_message_like_events`].
  */
@@ -73451,6 +93907,147 @@ public func FfiConverterCallbackInterfaceSpiralAgentsListener_lower(_ v: SpiralA
 
 
 
+public protocol SpiralCallHistoryListener: AnyObject, Sendable {
+    
+    /**
+     * The list as it is now: once at the start, and whenever it changed. Not
+     * on the app's main thread. One more may come just after the subscription
+     * was dropped. A listener that holds the subscription, or what does, keeps
+     * it from ending.
+     */
+    func onUpdate(state: SpiralCallHistoryState) 
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceSpiralCallHistoryListener {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceSpiralCallHistoryListener = UniffiVTableCallbackInterfaceSpiralCallHistoryListener(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceSpiralCallHistoryListener.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface SpiralCallHistoryListener: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceSpiralCallHistoryListener.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface SpiralCallHistoryListener: handle missing in uniffiClone")
+            }
+        },
+        onUpdate: { (
+            uniffiHandle: UInt64,
+            state: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceSpiralCallHistoryListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onUpdate(
+                     state: try FfiConverterTypeSpiralCallHistoryState_lift(state)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceSpiralCallHistoryListener> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceSpiralCallHistoryListener>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitSpiralCallHistoryListener() {
+    uniffi_matrix_sdk_ffi_fn_init_callback_vtable_spiralcallhistorylistener(UniffiCallbackInterfaceSpiralCallHistoryListener.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceSpiralCallHistoryListener {
+    fileprivate static let handleMap = UniffiHandleMap<SpiralCallHistoryListener>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceSpiralCallHistoryListener : FfiConverter {
+    typealias SwiftType = SpiralCallHistoryListener
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralCallHistoryListener_lift(_ handle: UInt64) throws -> SpiralCallHistoryListener {
+    return try FfiConverterCallbackInterfaceSpiralCallHistoryListener.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralCallHistoryListener_lower(_ v: SpiralCallHistoryListener) -> UInt64 {
+    return FfiConverterCallbackInterfaceSpiralCallHistoryListener.lower(v)
+}
+
+
+
+
 /**
  * Writes the person's consent, as the server took it, into the app's map.
  * Called under the cores' lock, as [`SpiralAgentsAnswerWriter`].
@@ -74014,6 +94611,146 @@ public func FfiConverterCallbackInterfaceSpiralFeedListener_lift(_ handle: UInt6
 #endif
 public func FfiConverterCallbackInterfaceSpiralFeedListener_lower(_ v: SpiralFeedListener) -> UInt64 {
     return FfiConverterCallbackInterfaceSpiralFeedListener.lower(v)
+}
+
+
+
+
+public protocol SpiralMissedCallsListener: AnyObject, Sendable {
+    
+    /**
+     * How many missed calls are new, for the badge; 0 is no badge, as it is
+     * while that isn't known. Once at the start, and whenever it changed. Not
+     * on the app's main thread.
+     */
+    func onUpdate(unseen: UInt32) 
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceSpiralMissedCallsListener {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceSpiralMissedCallsListener = UniffiVTableCallbackInterfaceSpiralMissedCallsListener(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceSpiralMissedCallsListener.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface SpiralMissedCallsListener: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceSpiralMissedCallsListener.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface SpiralMissedCallsListener: handle missing in uniffiClone")
+            }
+        },
+        onUpdate: { (
+            uniffiHandle: UInt64,
+            unseen: UInt32,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceSpiralMissedCallsListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onUpdate(
+                     unseen: try FfiConverterUInt32.lift(unseen)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceSpiralMissedCallsListener> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceSpiralMissedCallsListener>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitSpiralMissedCallsListener() {
+    uniffi_matrix_sdk_ffi_fn_init_callback_vtable_spiralmissedcallslistener(UniffiCallbackInterfaceSpiralMissedCallsListener.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceSpiralMissedCallsListener {
+    fileprivate static let handleMap = UniffiHandleMap<SpiralMissedCallsListener>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceSpiralMissedCallsListener : FfiConverter {
+    typealias SwiftType = SpiralMissedCallsListener
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralMissedCallsListener_lift(_ handle: UInt64) throws -> SpiralMissedCallsListener {
+    return try FfiConverterCallbackInterfaceSpiralMissedCallsListener.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceSpiralMissedCallsListener_lower(_ v: SpiralMissedCallsListener) -> UInt64 {
+    return FfiConverterCallbackInterfaceSpiralMissedCallsListener.lower(v)
 }
 
 
@@ -76905,6 +97642,30 @@ fileprivate struct FfiConverterOptionTypeSendHandle: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeSpiralCallHistory: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCallHistory?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralCallHistory.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralCallHistory.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeSyncService: FfiConverterRustBuffer {
     typealias SwiftType = SyncService?
 
@@ -77529,6 +98290,54 @@ fileprivate struct FfiConverterOptionTypeResolvedRoomAlias: FfiConverterRustBuff
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeRetentionConfiguration: FfiConverterRustBuffer {
+    typealias SwiftType = RetentionConfiguration?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeRetentionConfiguration.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeRetentionConfiguration.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeRetentionLifetimeLimits: FfiConverterRustBuffer {
+    typealias SwiftType = RetentionLifetimeLimits?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeRetentionLifetimeLimits.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeRetentionLifetimeLimits.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeRoomMember: FfiConverterRustBuffer {
     typealias SwiftType = RoomMember?
 
@@ -77569,6 +98378,30 @@ fileprivate struct FfiConverterOptionTypeRoomMemberWithSenderInfo: FfiConverterR
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeRoomMemberWithSenderInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeRoomRetentionPolicy: FfiConverterRustBuffer {
+    typealias SwiftType = RoomRetentionPolicy?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeRoomRetentionPolicy.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeRoomRetentionPolicy.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -77649,6 +98482,102 @@ fileprivate struct FfiConverterOptionTypeSpaceRoom: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeSpiralAgentCenterRoom: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterRoom?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAgentCenterRoom.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAgentCenterRoom.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralAgentCenterSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterSnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAgentCenterSnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAgentCenterSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralAgentShown: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentShown?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAgentShown.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAgentShown.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralAgentState: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentState?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAgentState.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAgentState.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeSpiralAppActionNotification: FfiConverterRustBuffer {
     typealias SwiftType = SpiralAppActionNotification?
 
@@ -77689,6 +98618,102 @@ fileprivate struct FfiConverterOptionTypeSpiralAppPostSummary: FfiConverterRustB
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeSpiralAppPostSummary.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralAssistantChat: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAssistantChat?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAssistantChat.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAssistantChat.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralCall: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCall?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralCall.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralCall.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralCallParticipant: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCallParticipant?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralCallParticipant.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralCallParticipant.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralCallTranslationTool: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCallTranslationTool?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralCallTranslationTool.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralCallTranslationTool.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -77985,6 +99010,54 @@ fileprivate struct FfiConverterOptionTypeSpiralPostValues: FfiConverterRustBuffe
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeSpiralRecordingCover: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralRecordingCover?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralRecordingCover.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralRecordingCover.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralRecordingRefusal: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralRecordingRefusal?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralRecordingRefusal.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralRecordingRefusal.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeSpiralRedaction: FfiConverterRustBuffer {
     typealias SwiftType = SpiralRedaction?
 
@@ -78121,6 +99194,78 @@ fileprivate struct FfiConverterOptionTypeSpiralToolsRow: FfiConverterRustBuffer 
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeSpiralToolsRow.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralTranslationProduction: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralTranslationProduction?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralTranslationProduction.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralTranslationProduction.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralTranslationState: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralTranslationState?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralTranslationState.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralTranslationState.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralVoiceTranslator: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralVoiceTranslator?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralVoiceTranslator.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralVoiceTranslator.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -78897,6 +100042,270 @@ fileprivate struct FfiConverterOptionTypeRtcCallIntent: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeSpiralAgeRecord: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgeRecord?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAgeRecord.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAgeRecord.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralAgentCallGate: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCallGate?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAgentCallGate.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAgentCallGate.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralAgentCenterError: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterError?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAgentCenterError.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAgentCenterError.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralAgentCenterJoinFailure: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterJoinFailure?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAgentCenterJoinFailure.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAgentCenterJoinFailure.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralAgentCenterLimitStop: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterLimitStop?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAgentCenterLimitStop.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAgentCenterLimitStop.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralAgentCenterMembership: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterMembership?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAgentCenterMembership.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAgentCenterMembership.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralAgentCenterStatusLine: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentCenterStatusLine?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAgentCenterStatusLine.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAgentCenterStatusLine.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralAgentPause: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentPause?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAgentPause.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAgentPause.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralAgentRole: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentRole?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAgentRole.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAgentRole.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralAgentStopReason: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAgentStopReason?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAgentStopReason.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAgentStopReason.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralAssistantJob: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralAssistantJob?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralAssistantJob.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralAssistantJob.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeSpiralAudienceScope: FfiConverterRustBuffer {
     typealias SwiftType = SpiralAudienceScope?
 
@@ -78913,6 +100322,294 @@ fileprivate struct FfiConverterOptionTypeSpiralAudienceScope: FfiConverterRustBu
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeSpiralAudienceScope.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralCallTranslationBlock: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCallTranslationBlock?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralCallTranslationBlock.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralCallTranslationBlock.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralCapsuleEvent: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCapsuleEvent?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralCapsuleEvent.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralCapsuleEvent.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralCoversMe: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralCoversMe?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralCoversMe.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralCoversMe.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralEmptyChat: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralEmptyChat?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralEmptyChat.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralEmptyChat.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralFailedDelivery: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralFailedDelivery?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralFailedDelivery.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralFailedDelivery.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralOwedEndsStore: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralOwedEndsStore?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralOwedEndsStore.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralOwedEndsStore.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralPhoneLookupAnswer: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPhoneLookupAnswer?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralPhoneLookupAnswer.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralPhoneLookupAnswer.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralPhoneLookupFailure: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPhoneLookupFailure?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralPhoneLookupFailure.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralPhoneLookupFailure.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralPhoneLookupStep: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPhoneLookupStep?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralPhoneLookupStep.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralPhoneLookupStep.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralPillChip: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralPillChip?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralPillChip.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralPillChip.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralRecordingCoverPhase: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralRecordingCoverPhase?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralRecordingCoverPhase.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralRecordingCoverPhase.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralStartTranslationDisabled: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralStartTranslationDisabled?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralStartTranslationDisabled.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralStartTranslationDisabled.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -79041,6 +100738,102 @@ fileprivate struct FfiConverterOptionTypeSpiralToolRowSubtitle: FfiConverterRust
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeSpiralTranslationAction: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralTranslationAction?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralTranslationAction.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralTranslationAction.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralTranslationBlock: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralTranslationBlock?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralTranslationBlock.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralTranslationBlock.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralTranslationSource: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralTranslationSource?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralTranslationSource.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralTranslationSource.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralTranslationStyle: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralTranslationStyle?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralTranslationStyle.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralTranslationStyle.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeSpiralTriggerKind: FfiConverterRustBuffer {
     typealias SwiftType = SpiralTriggerKind?
 
@@ -79057,6 +100850,54 @@ fileprivate struct FfiConverterOptionTypeSpiralTriggerKind: FfiConverterRustBuff
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeSpiralTriggerKind.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralVoiceJoinCheck: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralVoiceJoinCheck?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralVoiceJoinCheck.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralVoiceJoinCheck.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSpiralVoiceTranslationParams: FfiConverterRustBuffer {
+    typealias SwiftType = SpiralVoiceTranslationParams?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSpiralVoiceTranslationParams.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSpiralVoiceTranslationParams.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -79305,6 +101146,30 @@ fileprivate struct FfiConverterOptionSequenceString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionSequenceTypeHttpCertificate: FfiConverterRustBuffer {
+    typealias SwiftType = [HttpCertificate]?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterSequenceTypeHttpCertificate.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterSequenceTypeHttpCertificate.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionSequenceTypeRoomHero: FfiConverterRustBuffer {
     typealias SwiftType = [RoomHero]?
 
@@ -79353,6 +101218,30 @@ fileprivate struct FfiConverterOptionSequenceTypeRoomMember: FfiConverterRustBuf
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionSequenceTypeSpiralAgentCenterOwnAgent: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralAgentCenterOwnAgent]?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterSequenceTypeSpiralAgentCenterOwnAgent.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterSequenceTypeSpiralAgentCenterOwnAgent.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionSequenceTypeSpiralCatalogItem: FfiConverterRustBuffer {
     typealias SwiftType = [SpiralCatalogItem]?
 
@@ -79369,6 +101258,30 @@ fileprivate struct FfiConverterOptionSequenceTypeSpiralCatalogItem: FfiConverter
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterSequenceTypeSpiralCatalogItem.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionSequenceTypeSpiralCatalogLanguage: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCatalogLanguage]?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterSequenceTypeSpiralCatalogLanguage.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterSequenceTypeSpiralCatalogLanguage.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -79645,23 +101558,23 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterSequenceData: FfiConverterRustBuffer {
-    typealias SwiftType = [Data]
+fileprivate struct FfiConverterSequenceTypeHttpCertificate: FfiConverterRustBuffer {
+    typealias SwiftType = [HttpCertificate]
 
-    public static func write(_ value: [Data], into buf: inout [UInt8]) {
+    public static func write(_ value: [HttpCertificate], into buf: inout [UInt8]) {
         let len = Int32(value.count)
         writeInt(&buf, len)
         for item in value {
-            FfiConverterData.write(item, into: &buf)
+            FfiConverterTypeHttpCertificate.write(item, into: &buf)
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Data] {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [HttpCertificate] {
         let len: Int32 = try readInt(&buf)
-        var seq = [Data]()
+        var seq = [HttpCertificate]()
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
-            seq.append(try FfiConverterData.read(from: &buf))
+            seq.append(try FfiConverterTypeHttpCertificate.read(from: &buf))
         }
         return seq
     }
@@ -79887,6 +101800,56 @@ fileprivate struct FfiConverterSequenceTypeIdentityStatusChange: FfiConverterRus
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeIdentityStatusChange.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeImagePack: FfiConverterRustBuffer {
+    typealias SwiftType = [ImagePack]
+
+    public static func write(_ value: [ImagePack], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeImagePack.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ImagePack] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ImagePack]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeImagePack.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeImagePackImage: FfiConverterRustBuffer {
+    typealias SwiftType = [ImagePackImage]
+
+    public static func write(_ value: [ImagePackImage], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeImagePackImage.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ImagePackImage] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ImagePackImage]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeImagePackImage.read(from: &buf))
         }
         return seq
     }
@@ -80345,6 +102308,556 @@ fileprivate struct FfiConverterSequenceTypeSpiralActionRef: FfiConverterRustBuff
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeSpiralAgentCenterCandidate: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralAgentCenterCandidate]
+
+    public static func write(_ value: [SpiralAgentCenterCandidate], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralAgentCenterCandidate.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralAgentCenterCandidate] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralAgentCenterCandidate]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralAgentCenterCandidate.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralAgentCenterJoinCheckEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralAgentCenterJoinCheckEntry]
+
+    public static func write(_ value: [SpiralAgentCenterJoinCheckEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralAgentCenterJoinCheckEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralAgentCenterJoinCheckEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralAgentCenterJoinCheckEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralAgentCenterJoinCheckEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralAgentCenterJoinFailureEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralAgentCenterJoinFailureEntry]
+
+    public static func write(_ value: [SpiralAgentCenterJoinFailureEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralAgentCenterJoinFailureEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralAgentCenterJoinFailureEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralAgentCenterJoinFailureEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralAgentCenterJoinFailureEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralAgentCenterJoinStart: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralAgentCenterJoinStart]
+
+    public static func write(_ value: [SpiralAgentCenterJoinStart], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralAgentCenterJoinStart.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralAgentCenterJoinStart] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralAgentCenterJoinStart]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralAgentCenterJoinStart.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralAgentCenterLane: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralAgentCenterLane]
+
+    public static func write(_ value: [SpiralAgentCenterLane], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralAgentCenterLane.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralAgentCenterLane] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralAgentCenterLane]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralAgentCenterLane.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralAgentCenterOwnAgent: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralAgentCenterOwnAgent]
+
+    public static func write(_ value: [SpiralAgentCenterOwnAgent], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralAgentCenterOwnAgent.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralAgentCenterOwnAgent] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralAgentCenterOwnAgent]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralAgentCenterOwnAgent.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralAgentCenterOwnerWrite: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralAgentCenterOwnerWrite]
+
+    public static func write(_ value: [SpiralAgentCenterOwnerWrite], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralAgentCenterOwnerWrite.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralAgentCenterOwnerWrite] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralAgentCenterOwnerWrite]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralAgentCenterOwnerWrite.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralAgentCenterSession: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralAgentCenterSession]
+
+    public static func write(_ value: [SpiralAgentCenterSession], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralAgentCenterSession.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralAgentCenterSession] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralAgentCenterSession]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralAgentCenterSession.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralAgentCenterUndo: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralAgentCenterUndo]
+
+    public static func write(_ value: [SpiralAgentCenterUndo], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralAgentCenterUndo.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralAgentCenterUndo] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralAgentCenterUndo]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralAgentCenterUndo.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCallAgentDocument: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCallAgentDocument]
+
+    public static func write(_ value: [SpiralCallAgentDocument], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCallAgentDocument.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCallAgentDocument] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCallAgentDocument]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCallAgentDocument.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCallAudioPublication: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCallAudioPublication]
+
+    public static func write(_ value: [SpiralCallAudioPublication], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCallAudioPublication.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCallAudioPublication] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCallAudioPublication]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCallAudioPublication.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCallConnection: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCallConnection]
+
+    public static func write(_ value: [SpiralCallConnection], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCallConnection.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCallConnection] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCallConnection]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCallConnection.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCallKnownAgent: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCallKnownAgent]
+
+    public static func write(_ value: [SpiralCallKnownAgent], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCallKnownAgent.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCallKnownAgent] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCallKnownAgent]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCallKnownAgent.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCallLaneSeen: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCallLaneSeen]
+
+    public static func write(_ value: [SpiralCallLaneSeen], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCallLaneSeen.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCallLaneSeen] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCallLaneSeen]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCallLaneSeen.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCallParticipant: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCallParticipant]
+
+    public static func write(_ value: [SpiralCallParticipant], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCallParticipant.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCallParticipant] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCallParticipant]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCallParticipant.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCallQuery: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCallQuery]
+
+    public static func write(_ value: [SpiralCallQuery], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCallQuery.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCallQuery] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCallQuery]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCallQuery.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCallRecord: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCallRecord]
+
+    public static func write(_ value: [SpiralCallRecord], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCallRecord.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCallRecord] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCallRecord]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCallRecord.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCallRow: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCallRow]
+
+    public static func write(_ value: [SpiralCallRow], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCallRow.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCallRow] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCallRow]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCallRow.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCallSeenPerson: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCallSeenPerson]
+
+    public static func write(_ value: [SpiralCallSeenPerson], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCallSeenPerson.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCallSeenPerson] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCallSeenPerson]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCallSeenPerson.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCallTrackGain: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCallTrackGain]
+
+    public static func write(_ value: [SpiralCallTrackGain], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCallTrackGain.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCallTrackGain] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCallTrackGain]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCallTrackGain.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCallTranslationLane: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCallTranslationLane]
+
+    public static func write(_ value: [SpiralCallTranslationLane], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCallTranslationLane.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCallTranslationLane] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCallTranslationLane]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCallTranslationLane.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCallUnairedCoverage: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCallUnairedCoverage]
+
+    public static func write(_ value: [SpiralCallUnairedCoverage], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCallUnairedCoverage.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCallUnairedCoverage] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCallUnairedCoverage]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCallUnairedCoverage.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeSpiralCatalogItem: FfiConverterRustBuffer {
     typealias SwiftType = [SpiralCatalogItem]
 
@@ -80445,6 +102958,56 @@ fileprivate struct FfiConverterSequenceTypeSpiralCommentValues: FfiConverterRust
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeSpiralDockButton: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralDockButton]
+
+    public static func write(_ value: [SpiralDockButton], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralDockButton.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralDockButton] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralDockButton]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralDockButton.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralNewContactMatch: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralNewContactMatch]
+
+    public static func write(_ value: [SpiralNewContactMatch], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralNewContactMatch.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralNewContactMatch] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralNewContactMatch]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralNewContactMatch.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeSpiralObservedEvent: FfiConverterRustBuffer {
     typealias SwiftType = [SpiralObservedEvent]
 
@@ -80462,6 +103025,31 @@ fileprivate struct FfiConverterSequenceTypeSpiralObservedEvent: FfiConverterRust
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeSpiralObservedEvent.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralOwedEndsTry: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralOwedEndsTry]
+
+    public static func write(_ value: [SpiralOwedEndsTry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralOwedEndsTry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralOwedEndsTry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralOwedEndsTry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralOwedEndsTry.read(from: &buf))
         }
         return seq
     }
@@ -80545,6 +103133,31 @@ fileprivate struct FfiConverterSequenceTypeSpiralPendingWrite: FfiConverterRustB
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeSpiralPhoneBookEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralPhoneBookEntry]
+
+    public static func write(_ value: [SpiralPhoneBookEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralPhoneBookEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralPhoneBookEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralPhoneBookEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralPhoneBookEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeSpiralPostAgentDm: FfiConverterRustBuffer {
     typealias SwiftType = [SpiralPostAgentDm]
 
@@ -80587,6 +103200,31 @@ fileprivate struct FfiConverterSequenceTypeSpiralPostValues: FfiConverterRustBuf
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeSpiralPostValues.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralProducingAgent: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralProducingAgent]
+
+    public static func write(_ value: [SpiralProducingAgent], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralProducingAgent.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralProducingAgent] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralProducingAgent]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralProducingAgent.read(from: &buf))
         }
         return seq
     }
@@ -80695,6 +103333,31 @@ fileprivate struct FfiConverterSequenceTypeSpiralRoomToolsAgent: FfiConverterRus
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeSpiralStoredContactMatch: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralStoredContactMatch]
+
+    public static func write(_ value: [SpiralStoredContactMatch], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralStoredContactMatch.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralStoredContactMatch] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralStoredContactMatch]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralStoredContactMatch.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeSpiralToolLabel: FfiConverterRustBuffer {
     typealias SwiftType = [SpiralToolLabel]
 
@@ -80762,6 +103425,81 @@ fileprivate struct FfiConverterSequenceTypeSpiralToolsSeedAgent: FfiConverterRus
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeSpiralToolsSeedAgent.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralTranslationLane: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralTranslationLane]
+
+    public static func write(_ value: [SpiralTranslationLane], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralTranslationLane.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralTranslationLane] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralTranslationLane]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralTranslationLane.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralTranslationOption: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralTranslationOption]
+
+    public static func write(_ value: [SpiralTranslationOption], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralTranslationOption.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralTranslationOption] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralTranslationOption]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralTranslationOption.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralTranslationStop: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralTranslationStop]
+
+    public static func write(_ value: [SpiralTranslationStop], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralTranslationStop.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralTranslationStop] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralTranslationStop]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralTranslationStop.read(from: &buf))
         }
         return seq
     }
@@ -81420,6 +104158,56 @@ fileprivate struct FfiConverterSequenceTypeSpaceListUpdate: FfiConverterRustBuff
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeSpiralAgentCenterAction: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralAgentCenterAction]
+
+    public static func write(_ value: [SpiralAgentCenterAction], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralAgentCenterAction.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralAgentCenterAction] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralAgentCenterAction]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralAgentCenterAction.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralAgentCenterEffect: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralAgentCenterEffect]
+
+    public static func write(_ value: [SpiralAgentCenterEffect], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralAgentCenterEffect.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralAgentCenterEffect] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralAgentCenterEffect]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralAgentCenterEffect.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeSpiralAgentsEffect: FfiConverterRustBuffer {
     typealias SwiftType = [SpiralAgentsEffect]
 
@@ -81437,6 +104225,56 @@ fileprivate struct FfiConverterSequenceTypeSpiralAgentsEffect: FfiConverterRustB
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeSpiralAgentsEffect.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralAssistantJob: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralAssistantJob]
+
+    public static func write(_ value: [SpiralAssistantJob], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralAssistantJob.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralAssistantJob] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralAssistantJob]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralAssistantJob.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralCapsuleEvent: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralCapsuleEvent]
+
+    public static func write(_ value: [SpiralCapsuleEvent], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralCapsuleEvent.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralCapsuleEvent] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralCapsuleEvent]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralCapsuleEvent.read(from: &buf))
         }
         return seq
     }
@@ -81587,6 +104425,31 @@ fileprivate struct FfiConverterSequenceTypeSpiralToolsRowLine: FfiConverterRustB
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeSpiralToolsRowLine.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpiralTranslateMenuItem: FfiConverterRustBuffer {
+    typealias SwiftType = [SpiralTranslateMenuItem]
+
+    public static func write(_ value: [SpiralTranslateMenuItem], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpiralTranslateMenuItem.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpiralTranslateMenuItem] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpiralTranslateMenuItem]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpiralTranslateMenuItem.read(from: &buf))
         }
         return seq
     }
@@ -81816,6 +104679,32 @@ fileprivate struct FfiConverterDictionaryStringTypeReceipt: FfiConverterRustBuff
         for _ in 0..<len {
             let key = try FfiConverterString.read(from: &buf)
             let value = try FfiConverterTypeReceipt.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDictionaryStringTypeRoomRetentionPolicy: FfiConverterRustBuffer {
+    public static func write(_ value: [String: RoomRetentionPolicy], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterTypeRoomRetentionPolicy.write(value, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String: RoomRetentionPolicy] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [String: RoomRetentionPolicy]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterString.read(from: &buf)
+            let value = try FfiConverterTypeRoomRetentionPolicy.read(from: &buf)
             dict[key] = value
         }
         return dict
@@ -82213,6 +105102,17 @@ public func logEvent(file: String, line: UInt32?, level: LogLevel, target: Strin
 }
 }
 /**
+ * Generates a `matrix:` URI permalink to the given room alias.
+ */
+public func matrixRoomAliasPermalink(roomAlias: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeClientError_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_matrix_room_alias_permalink(
+        FfiConverterString.lower(roomAlias),uniffiCallStatus
+    )
+})
+}
+/**
  * Generates a `matrix.to` permalink to the given room alias.
  */
 public func matrixToRoomAliasPermalink(roomAlias: String)throws  -> String  {
@@ -82256,6 +105156,17 @@ public func matrixToUserPermalink(userId: String)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeClientError_lift) {
         uniffiCallStatus in
     uniffi_matrix_sdk_ffi_fn_func_matrix_to_user_permalink(
+        FfiConverterString.lower(userId),uniffiCallStatus
+    )
+})
+}
+/**
+ * Generates a `matrix:` URI permalink to the given userID.
+ */
+public func matrixUserPermalink(userId: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeClientError_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_matrix_user_permalink(
         FfiConverterString.lower(userId),uniffiCallStatus
     )
 })
@@ -82534,6 +105445,51 @@ public func spiralWriteSendBoundS() -> Double  {
 })
 }
 /**
+ * Whether a post, or a draft of one, runs: `came_in_clear` is its timeline
+ * item's (`LazyTimelineItemProvider::came_in_clear`), `encryption` the room's
+ * now (`RoomInfo.encryption_state`). Ask it again when either changes. Posts
+ * and their moves go by the same rule.
+ */
+public func spiralPostOpening(cameInClear: Bool, encryption: EncryptionState) -> SpiralPostOpening  {
+    return try!  FfiConverterTypeSpiralPostOpening_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_opening(
+        FfiConverterBool.lower(cameInClear),
+        FfiConverterTypeEncryptionState_lower(encryption),uniffiCallStatus
+    )
+})
+}
+/**
+ * The chat's call tile: what a timeline item's `content` amounts to, when
+ * it is `RtcNotification`, for the item's `sender`, the client's
+ * `own_user_id`, in a room that `is_dm` (the room info's `is_dm`). `None`
+ * for any other content, or an ID that isn't one.
+ *
+ * Pass `is_dm` as it is now: a DM where an assistant joined is no DM
+ * anymore, and its tiles read as group calls.
+ *
+ * Pass the item's `timestamp` as `ring_ts_millis` (a local echo's too), and
+ * `send_failed` when the item is a local echo the send queue gave up on
+ * (`SendingFailed` with `is_recoverable: false`). My own call reads as
+ * ringing until our membership comes back, for as long as its ring rings
+ * (its timestamp plus its lifetime, at most 90 s, by this device's clock);
+ * the answer's `rings_until_ts_millis` says until when. Nothing calls back
+ * then: ask again at that time.
+ */
+public func spiralCallOfContent(sender: String, ownUserId: String, isDm: Bool, ringTsMillis: UInt64, sendFailed: Bool, content: TimelineItemContent) -> SpiralCall?  {
+    return try!  FfiConverterOptionTypeSpiralCall.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_of_content(
+        FfiConverterString.lower(sender),
+        FfiConverterString.lower(ownUserId),
+        FfiConverterBool.lower(isDm),
+        FfiConverterUInt64.lower(ringTsMillis),
+        FfiConverterBool.lower(sendFailed),
+        FfiConverterTypeTimelineItemContent_lower(content),uniffiCallStatus
+    )
+})
+}
+/**
  * Whether a file fetched from the catalogue, a module or a still, is the
  * one its index describes: its SHA-256 is `expected` (hex, case aside). A
  * file that isn't is treated as missing: a grey still, Send off.
@@ -82601,6 +105557,775 @@ public func spiralCatalogTemplateTitle(storedTitlesJson: String, appId: String, 
 })
 }
 /**
+ * Whether `display_name`, a room's name as the SDK gives it, says that nobody
+ * else is in the chat, and who was. `None`: show `display_name` as it is.
+ *
+ * `raw_name` and `canonical_alias` are the same room's, and a chat that has
+ * either is never an empty one: somebody may well call a chat «Empty Room».
+ * A caller that doesn't have the raw name must not ask with `None` in its
+ * place: a group really called «Empty Room» would be told as empty.
+ */
+public func spiralEmptyChat(displayName: String, rawName: String?, canonicalAlias: String?) -> SpiralEmptyChat?  {
+    return try!  FfiConverterOptionTypeSpiralEmptyChat.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_empty_chat(
+        FfiConverterString.lower(displayName),
+        FfiConverterOptionString.lower(rawName),
+        FfiConverterOptionString.lower(canonicalAlias),uniffiCallStatus
+    )
+})
+}
+/**
+ * Who `user_id` is to a session on the server `own_server_name`, in any
+ * case of letters. Search, suggestions and the pickers of people show only
+ * `Person`.
+ *
+ * Another server's account is always a `Person`, a foreign `@telegram_x`
+ * among them: the namespaces are our own server's. It says nothing about
+ * trust in what an account sends.
+ */
+public func spiralAccountKind(userId: String, ownServerName: String) -> SpiralAccountKind  {
+    return try!  FfiConverterTypeSpiralAccountKind_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_account_kind(
+        FfiConverterString.lower(userId),
+        FfiConverterString.lower(ownServerName),uniffiCallStatus
+    )
+})
+}
+/**
+ * The rule: whether the app may open, what the phone keeps, and whether to
+ * ask the store for the age.
+ */
+public func spiralAgeCheck(check: SpiralAgeCheck) -> SpiralAgeOutcome  {
+    return try!  FfiConverterTypeSpiralAgeOutcome_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_age_check(
+        FfiConverterTypeSpiralAgeCheck_lower(check),uniffiCallStatus
+    )
+})
+}
+/**
+ * The attach's JSON body (AT4).
+ */
+public func spiralAgentCenterAttachBody(roomId: String, params: SpiralAttachParams) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_agent_center_attach_body(
+        FfiConverterString.lower(roomId),
+        FfiConverterTypeSpiralAttachParams_lower(params),uniffiCallStatus
+    )
+})
+}
+/**
+ * A control write's JSON body: `state` `enabled` or `disabled`.
+ */
+public func spiralAgentCenterControlBody(state: String, params: SpiralVoiceTranslationParams?, revision: Int32) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_agent_center_control_body(
+        FfiConverterString.lower(state),
+        FfiConverterOptionTypeSpiralVoiceTranslationParams.lower(params),
+        FfiConverterInt32.lower(revision),uniffiCallStatus
+    )
+})
+}
+/**
+ * A candidate's start failure: its last failure, else its pause, else its
+ * join check.
+ */
+public func spiralAgentCenterStartFailure(candidate: SpiralAgentCenterCandidate, joinFailure: SpiralAgentCenterJoinFailure?, joinCheck: SpiralVoiceJoinCheck?) -> SpiralAgentCenterJoinFailure?  {
+    return try!  FfiConverterOptionTypeSpiralAgentCenterJoinFailure.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_agent_center_start_failure(
+        FfiConverterTypeSpiralAgentCenterCandidate_lower(candidate),
+        FfiConverterOptionTypeSpiralAgentCenterJoinFailure.lower(joinFailure),
+        FfiConverterOptionTypeSpiralVoiceJoinCheck.lower(joinCheck),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether starting a call rings the room, or joins the call already there:
+ * a start that isn't an answer rings unless another person is in the room's
+ * call. One's own other devices don't count, nor do agents of one's server
+ * (`spiral_is_local_agent`'s rule), so pass the members' raw Matrix user
+ * IDs. `participant_user_ids` none: the call's members couldn't be read,
+ * and it rings.
+ */
+public func spiralCallStartRings(isAnswer: Bool, participantUserIds: [String]?, ownUserId: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_start_rings(
+        FfiConverterBool.lower(isAnswer),
+        FfiConverterOptionSequenceString.lower(participantUserIds),
+        FfiConverterString.lower(ownUserId),uniffiCallStatus
+    )
+})
+}
+/**
+ * «Continue» and Start can act: my assistants' list is available, there is
+ * no platform to read it from (`is_configured` false), or its first read
+ * finished, failed or not.
+ */
+public func spiralAgentCenterAssistantsRead(isAvailable: Bool, isConfigured: Bool, hasFinishedRead: Bool) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_agent_center_assistants_read(
+        FfiConverterBool.lower(isAvailable),
+        FfiConverterBool.lower(isConfigured),
+        FfiConverterBool.lower(hasFinishedRead),uniffiCallStatus
+    )
+})
+}
+/**
+ * The sheet's line under my assistant's name.
+ */
+public func spiralAgentCenterStatus(facts: SpiralAgentCenterStatusFacts) -> SpiralAgentCenterStatus  {
+    return try!  FfiConverterTypeSpiralAgentCenterStatus_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_agent_center_status(
+        FfiConverterTypeSpiralAgentCenterStatusFacts_lower(facts),uniffiCallStatus
+    )
+})
+}
+/**
+ * The translation's action under my assistant, and the job ringed.
+ */
+public func spiralAgentCenterTranslationAction(facts: SpiralTranslationActionFacts) -> SpiralTranslationActionAnswer  {
+    return try!  FfiConverterTypeSpiralTranslationActionAnswer_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_agent_center_translation_action(
+        FfiConverterTypeSpiralTranslationActionFacts_lower(facts),uniffiCallStatus
+    )
+})
+}
+/**
+ * The participant attribute the document is published under,
+ * `spiral.agent.state`.
+ */
+public func spiralAgentStateAttribute() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_agent_state_attribute(uniffiCallStatus
+    )
+})
+}
+/**
+ * The agent document `raw` says, or `None` when it isn't a valid one (the
+ * participant is then an ordinary user). The raw string stays the app's
+ * change token.
+ */
+public func spiralAgentStateParse(raw: String) -> SpiralAgentState?  {
+    return try!  FfiConverterOptionTypeSpiralAgentState.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_agent_state_parse(
+        FfiConverterString.lower(raw),uniffiCallStatus
+    )
+})
+}
+/**
+ * The head's line: leaving > standby > translating > talking > recording >
+ * summary > idle.
+ */
+public func spiralCallAgentHeadStatus(shown: SpiralAgentShown) -> SpiralAgentHeadStatus  {
+    return try!  FfiConverterTypeSpiralAgentHeadStatus_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_agent_head_status(
+        FfiConverterTypeSpiralAgentShown_lower(shown),uniffiCallStatus
+    )
+})
+}
+/**
+ * What an agent's document says, read for showing it; an agent without one
+ * does nothing yet. `is_speaking` is LiveKit's word now.
+ */
+public func spiralCallAgentLive(roster: SpiralCallRoster, agentMxid: String, isSpeaking: Bool, ownUserId: String?) -> SpiralAgentLive  {
+    return try!  FfiConverterTypeSpiralAgentLive_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_agent_live(
+        FfiConverterTypeSpiralCallRoster_lower(roster),
+        FfiConverterString.lower(agentMxid),
+        FfiConverterBool.lower(isSpeaking),
+        FfiConverterOptionString.lower(ownUserId),uniffiCallStatus
+    )
+})
+}
+/**
+ * What the pill says, in priority.
+ */
+public func spiralCallAgentPill(facts: SpiralAgentPillFacts) -> SpiralAgentPill  {
+    return try!  FfiConverterTypeSpiralAgentPill_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_agent_pill(
+        FfiConverterTypeSpiralAgentPillFacts_lower(facts),uniffiCallStatus
+    )
+})
+}
+/**
+ * What is shown of an agent: its document with the owner's live writes on
+ * top. `is_answered`: `SpiralCallPartyFold.is_answered`. Until then, and
+ * before the call's link was first up, it waits, whatever its document has it
+ * do. `is_faltered`:
+ * in `SpiralCallListening.faltered_agents`.
+ */
+public func spiralCallAgentShown(roster: SpiralCallRoster, live: SpiralAgentLive, overrides: SpiralAgentOverrides, isAnswered: Bool, isFaltered: Bool, hasDeliveryFailure: Bool) -> SpiralAgentShown  {
+    return try!  FfiConverterTypeSpiralAgentShown_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_agent_shown(
+        FfiConverterTypeSpiralCallRoster_lower(roster),
+        FfiConverterTypeSpiralAgentLive_lower(live),
+        FfiConverterTypeSpiralAgentOverrides_lower(overrides),
+        FfiConverterBool.lower(isAnswered),
+        FfiConverterBool.lower(isFaltered),
+        FfiConverterBool.lower(hasDeliveryFailure),uniffiCallStatus
+    )
+})
+}
+/**
+ * The call's agents as user IDs, sorted and each once: memberships of our
+ * agents, and participants LiveKit calls agents, that publish a valid
+ * agent document, or whose user is our agent. Pass the call without the
+ * identities that departed.
+ */
+public func spiralCallAgents(memberships: [MatrixRtcMembership], participants: [SpiralCallParticipant], ownUserId: String) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_agents(
+        FfiConverterSequenceTypeMatrixRtcMembership.lower(memberships),
+        FfiConverterSequenceTypeSpiralCallParticipant.lower(participants),
+        FfiConverterString.lower(ownUserId),uniffiCallStatus
+    )
+})
+}
+/**
+ * The four buttons: Translation, Notes, Recording, Talk.
+ */
+public func spiralCallAssistantDock(facts: SpiralDockFacts) -> [SpiralDockButton]  {
+    return try!  FfiConverterSequenceTypeSpiralDockButton.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_assistant_dock(
+        FfiConverterTypeSpiralDockFacts_lower(facts),uniffiCallStatus
+    )
+})
+}
+/**
+ * The owner of an assistant by its MXID (`@assistant-<owner>` on the same
+ * server, the whole name), among `people`.
+ */
+public func spiralCallAssistantOwner(agent: String, people: [String]) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_assistant_owner(
+        FfiConverterString.lower(agent),
+        FfiConverterSequenceString.lower(people),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether this device plays the audio track `name`. `publisher` is the
+ * publishing participant as LiveKit has it now, `None` when it isn't there:
+ * its own document must list a translation; `channel` is what
+ * [`spiral_call_listening_channel`] answers. `is_call_encrypted`: the call
+ * encrypts its media; pass true until that is known, so an unencrypted
+ * track is refused rather than played. `is_track_encrypted`: the server
+ * declares this publication encrypted (iOS `encryptionType != .none`,
+ * Android `encryptionType != NONE`, `NONE` until its track info arrives).
+ * Authorisation, video's other rules and the call on hold stay the app's.
+ */
+public func spiralCallAudioTrack(name: String, isScreenShareAudio: Bool, publisher: SpiralCallParticipant?, channel: String?, ownUserId: String, isCallEncrypted: Bool, isTrackEncrypted: Bool) -> SpiralCallAudioVerdict  {
+    return try!  FfiConverterTypeSpiralCallAudioVerdict_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_audio_track(
+        FfiConverterString.lower(name),
+        FfiConverterBool.lower(isScreenShareAudio),
+        FfiConverterOptionTypeSpiralCallParticipant.lower(publisher),
+        FfiConverterOptionString.lower(channel),
+        FfiConverterString.lower(ownUserId),
+        FfiConverterBool.lower(isCallEncrypted),
+        FfiConverterBool.lower(isTrackEncrypted),uniffiCallStatus
+    )
+})
+}
+/**
+ * An event about my voice no longer holds.
+ */
+public func spiralCallCapsuleEventIsStale(event: SpiralCapsuleEvent, state: SpiralTranslationState) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_capsule_event_is_stale(
+        FfiConverterTypeSpiralCapsuleEvent_lower(event),
+        FfiConverterTypeSpiralTranslationState_lower(state),uniffiCallStatus
+    )
+})
+}
+/**
+ * What changed between two looks at the translation, as events;
+ * `heard_language` is what was heard before.
+ */
+public func spiralCallCapsuleEvents(previous: SpiralTranslationState, next: SpiralTranslationState, newStops: [SpiralTranslationStop], heardLanguage: String?, ownAgents: [String]) -> [SpiralCapsuleEvent]  {
+    return try!  FfiConverterSequenceTypeSpiralCapsuleEvent.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_capsule_events(
+        FfiConverterTypeSpiralTranslationState_lower(previous),
+        FfiConverterTypeSpiralTranslationState_lower(next),
+        FfiConverterSequenceTypeSpiralTranslationStop.lower(newStops),
+        FfiConverterOptionString.lower(heardLanguage),
+        FfiConverterSequenceString.lower(ownAgents),uniffiCallStatus
+    )
+})
+}
+/**
+ * One look at the call: who is covered, whose translation faltered or isn't
+ * there, and whose voice plays quietly. Call it on every input change and
+ * at `next_look_at_ms`.
+ *
+ * Everything it answers is decided from `inputs`, the live facts. `roster`
+ * only says whose memory to keep while a reconnect hides their agent, so a
+ * speaker already released isn't quieted again after it.
+ */
+public func spiralCallListening(inputs: SpiralCallListeningInputs, roster: SpiralCallRoster, memory: SpiralCallListeningMemory, nowMs: UInt64) -> SpiralCallListening  {
+    return try!  FfiConverterTypeSpiralCallListening_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_listening(
+        FfiConverterTypeSpiralCallListeningInputs_lower(inputs),
+        FfiConverterTypeSpiralCallRoster_lower(roster),
+        FfiConverterTypeSpiralCallListeningMemory_lower(memory),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+/**
+ * The channel heard: `choice` when some participant's active translation airs
+ * it now, exactly; `None` is the original.
+ */
+public func spiralCallListeningChannel(choice: String?, participants: [SpiralCallParticipant]) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_listening_channel(
+        FfiConverterOptionString.lower(choice),
+        FfiConverterSequenceTypeSpiralCallParticipant.lower(participants),uniffiCallStatus
+    )
+})
+}
+/**
+ * One look at the translation, from `previous` (the state derived with the
+ * memory this returned last) to `next` (derived with the memory's choice and
+ * held language): the takeover hold, its end, and a pending language heard
+ * once a lane carries it. `own_intended_languages`: what my own agents'
+ * intents name.
+ */
+public func spiralCallListeningFollow(memory: SpiralListeningFollowMemory, previous: SpiralTranslationState?, next: SpiralTranslationState, ownIntendedLanguages: [String], nowMs: UInt64) -> SpiralListeningFollow  {
+    return try!  FfiConverterTypeSpiralListeningFollow_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_listening_follow(
+        FfiConverterTypeSpiralListeningFollowMemory_lower(memory),
+        FfiConverterOptionTypeSpiralTranslationState.lower(previous),
+        FfiConverterTypeSpiralTranslationState_lower(next),
+        FfiConverterSequenceString.lower(ownIntendedLanguages),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+/**
+ * Pick what to hear; none is the original. `options` are those of the state
+ * the person picked from, the last look's. A pick ends a hold. A language
+ * nobody carries (its assistant stopped just before the tap) is chosen with
+ * a 3 s hold of its own already running: a standby that takes over in it is
+ * heard, otherwise `spiral_call_listening_follow` goes back to the original.
+ * A language clears what was pending, except itself while nobody carries it.
+ * Look again right after a pick, and at `next_look_at_ms`, the hold's end.
+ */
+public func spiralCallListeningPick(memory: SpiralListeningFollowMemory, choice: String?, options: [SpiralTranslationOption], nowMs: UInt64) -> SpiralListeningFollow  {
+    return try!  FfiConverterTypeSpiralListeningFollow_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_listening_pick(
+        FfiConverterTypeSpiralListeningFollowMemory_lower(memory),
+        FfiConverterOptionString.lower(choice),
+        FfiConverterSequenceTypeSpiralTranslationOption.lower(options),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether media of an encrypted call arrives declared unencrypted, so it is
+ * refused: one rule for audio (the verdict above and listening use it) and
+ * video. Pass `is_call_encrypted` true until that is known.
+ */
+public func spiralCallMediaIsUnencrypted(isCallEncrypted: Bool, isTrackEncrypted: Bool) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_media_is_unencrypted(
+        FfiConverterBool.lower(isCallEncrypted),
+        FfiConverterBool.lower(isTrackEncrypted),uniffiCallStatus
+    )
+})
+}
+/**
+ * Each user's published language: my own device's membership speaks for
+ * me; another user's agreeing memberships give their value, disagreeing
+ * ones `und`. A user who publishes none is absent.
+ */
+public func spiralCallMemberLanguages(memberships: [MatrixRtcMembership], ownIdentity: String) -> [String: String]  {
+    return try!  FfiConverterDictionaryStringString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_member_languages(
+        FfiConverterSequenceTypeMatrixRtcMembership.lower(memberships),
+        FfiConverterString.lower(ownIdentity),uniffiCallStatus
+    )
+})
+}
+/**
+ * Everyone else already speaks `language` (by base subtag): an assistant
+ * asked for it would translate nobody. Me and the call's agents are left out.
+ * False with nobody else, or anyone's language unknown.
+ */
+public func spiralCallNothingToTranslate(language: String, roster: SpiralCallRoster, ownUserId: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_nothing_to_translate(
+        FfiConverterString.lower(language),
+        FfiConverterTypeSpiralCallRoster_lower(roster),
+        FfiConverterString.lower(ownUserId),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whom the call is with, whether they are here, have answered, and are gone. A
+ * look on every change of what it reads, with the roster of the same look and
+ * the clock that one was read by.
+ */
+public func spiralCallParty(memory: SpiralCallPartyMemory, inputs: SpiralCallPartyInputs, roster: SpiralCallRoster, nowMs: UInt64) -> SpiralCallPartyFold  {
+    return try!  FfiConverterTypeSpiralCallPartyFold_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_party(
+        FfiConverterTypeSpiralCallPartyMemory_lower(memory),
+        FfiConverterTypeSpiralCallPartyInputs_lower(inputs),
+        FfiConverterTypeSpiralCallRoster_lower(roster),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+/**
+ * The agent the pill shows: the producer of what I hear (mine when the
+ * language is mine), else my own first, else the roster's first.
+ */
+public func spiralCallPillAgent(roster: SpiralCallRoster, ownAgents: [String], state: SpiralTranslationState) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_pill_agent(
+        FfiConverterTypeSpiralCallRoster_lower(roster),
+        FfiConverterSequenceString.lower(ownAgents),
+        FfiConverterTypeSpiralTranslationState_lower(state),uniffiCallStatus
+    )
+})
+}
+/**
+ * One recording per call: whether someone else's assistant covers mine, by the
+ * documents of the roster. And whether anyone records at all, for REC: call it
+ * at every look from the call's first, with none as `own_agents` until it is
+ * known which agents are mine. The cover stays none until then.
+ */
+public func spiralCallRecordingCover(memory: SpiralRecordingCoverMemory, roster: SpiralCallRoster, inputs: SpiralRecordingCoverInputs, nowMs: UInt64) -> SpiralRecordingCoverFold  {
+    return try!  FfiConverterTypeSpiralRecordingCoverFold_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_recording_cover(
+        FfiConverterTypeSpiralRecordingCoverMemory_lower(memory),
+        FfiConverterTypeSpiralCallRoster_lower(roster),
+        FfiConverterTypeSpiralRecordingCoverInputs_lower(inputs),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+/**
+ * One look at who is effectively in the call, before any other: call it on
+ * every change of the link, the memberships and the participants, and at
+ * `next_look_at_ms`. Whoever is on the SFU is read as they are now; an agent
+ * only the transport lost is kept as last known while the call reconnects and
+ * 3 s after, and so is the document of one back without it yet. Nobody whose
+ * membership ended is kept.
+ */
+public func spiralCallRoster(memory: SpiralCallRosterMemory, inputs: SpiralCallRosterInputs, nowMs: UInt64) -> SpiralCallRosterFold  {
+    return try!  FfiConverterTypeSpiralCallRosterFold_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_roster(
+        FfiConverterTypeSpiralCallRosterMemory_lower(memory),
+        FfiConverterTypeSpiralCallRosterInputs_lower(inputs),
+        FfiConverterUInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+/**
+ * Someone's assistant translates me: once per call to a person who never
+ * picked their language (`announced` none), and again, without an action,
+ * once my language is no longer the one it named.
+ */
+public func spiralCallSpokenLanguageEvent(state: SpiralTranslationState, announced: String?, isLanguageChosen: Bool) -> SpiralCapsuleEvent?  {
+    return try!  FfiConverterOptionTypeSpiralCapsuleEvent.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_spoken_language_event(
+        FfiConverterTypeSpiralTranslationState_lower(state),
+        FfiConverterOptionString.lower(announced),
+        FfiConverterBool.lower(isLanguageChosen),uniffiCallStatus
+    )
+})
+}
+/**
+ * Read a track's name.
+ */
+public func spiralCallTrackName(name: String) -> SpiralCallTrackName  {
+    return try!  FfiConverterTypeSpiralCallTrackName_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_track_name(
+        FfiConverterString.lower(name),uniffiCallStatus
+    )
+})
+}
+/**
+ * The call's translation for this person: what they can hear, what their
+ * own assistant would add, the 文A button and its menu.
+ */
+public func spiralCallTranslationState(roster: SpiralCallRoster, inputs: SpiralTranslationInputs) -> SpiralTranslationState  {
+    return try!  FfiConverterTypeSpiralTranslationState_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_translation_state(
+        FfiConverterTypeSpiralCallRoster_lower(roster),
+        FfiConverterTypeSpiralTranslationInputs_lower(inputs),uniffiCallStatus
+    )
+})
+}
+/**
+ * The stops since the last look, from the agents' documents: a translation
+ * that stops while its agent stays, an agent that leaves, one that vanishes.
+ * Standing by is no stop.
+ */
+public func spiralCallTranslationStops(memory: SpiralTranslationStopMemory, roster: SpiralCallRoster) -> SpiralTranslationStops  {
+    return try!  FfiConverterTypeSpiralTranslationStops_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_translation_stops(
+        FfiConverterTypeSpiralTranslationStopMemory_lower(memory),
+        FfiConverterTypeSpiralCallRoster_lower(roster),uniffiCallStatus
+    )
+})
+}
+/**
+ * The Matrix user of a call identity, `<user ID>:<device>`: the last
+ * `:<device>` dropped while what remains holds a `:`, so a server's port
+ * stays (`@a:h:8448:DEV` → `@a:h:8448`).
+ */
+public func spiralCallUserOfIdentity(identity: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_user_of_identity(
+        FfiConverterString.lower(identity),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether `user_id` is an agent (`assistant-*`, `agent-*`) of the server
+ * `own_user_id` lives on, in any case of letters. Another server's agent is
+ * a person, and so is an ID that doesn't parse.
+ */
+public func spiralIsLocalAgent(userId: String, ownUserId: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_is_local_agent(
+        FfiConverterString.lower(userId),
+        FfiConverterString.lower(ownUserId),uniffiCallStatus
+    )
+})
+}
+/**
+ * The lower-cased first subtag (`uk_UA` → `uk`): what a screen names before
+ * there is a code. Never a code itself.
+ */
+public func spiralLanguageBase(identifier: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_language_base(
+        FfiConverterString.lower(identifier),uniffiCallStatus
+    )
+})
+}
+/**
+ * A language as the chip shows it: its base subtag in capitals, `uk` as
+ * `UA`.
+ */
+public func spiralLanguageChipCode(language: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_language_chip_code(
+        FfiConverterString.lower(language),uniffiCallStatus
+    )
+})
+}
+/**
+ * The catalogue code closest to a locale identifier, in the catalogue's
+ * exact form: legacy codes read as today's, the longest prefix in any case,
+ * a Chinese identifier's likely script, then the same base.
+ */
+public func spiralLanguageClosest(identifier: String, catalog: [String]) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_language_closest(
+        FfiConverterString.lower(identifier),
+        FfiConverterSequenceString.lower(catalog),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether two codes are the same spoken language (`pt-BR`, `pt-PT`).
+ */
+public func spiralLanguageIsSameSpoken(a: String, b: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_language_is_same_spoken(
+        FfiConverterString.lower(a),
+        FfiConverterString.lower(b),uniffiCallStatus
+    )
+})
+}
+/**
+ * The only code ever published or asked for: `chosen` while the catalogue
+ * has it exactly, else the closest of the app's language, then the
+ * phone's. None without a catalogue; never `und`.
+ */
+public func spiralLanguageResolved(chosen: String?, appLanguage: String, deviceLanguages: [String], catalog: [String]) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_language_resolved(
+        FfiConverterOptionString.lower(chosen),
+        FfiConverterString.lower(appLanguage),
+        FfiConverterSequenceString.lower(deviceLanguages),
+        FfiConverterSequenceString.lower(catalog),uniffiCallStatus
+    )
+})
+}
+/**
+ * The languages a list puts first, at most `limit`: the selected one, the
+ * phone's, then the keyboards', one per spoken language.
+ */
+public func spiralLanguageSuggested(selected: String?, preferred: [String], keyboards: [String], catalog: [String], limit: UInt32) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_language_suggested(
+        FfiConverterOptionString.lower(selected),
+        FfiConverterSequenceString.lower(preferred),
+        FfiConverterSequenceString.lower(keyboards),
+        FfiConverterSequenceString.lower(catalog),
+        FfiConverterUInt32.lower(limit),uniffiCallStatus
+    )
+})
+}
+/**
+ * The voice catalogue's body (`GET /api/v1/voice/languages`), or `None`
+ * when it isn't one. Entries whose code isn't code-shaped, is `und`, or
+ * whose name is blank are left out; `Some` of an empty list is an empty
+ * catalogue (keep the one you have).
+ */
+public func spiralVoiceLanguagesParse(body: String) -> [SpiralCatalogLanguage]?  {
+    return try!  FfiConverterOptionSequenceTypeSpiralCatalogLanguage.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_voice_languages_parse(
+        FfiConverterString.lower(body),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether one of the `names` somebody goes by has `query` in it, spaces around
+ * it aside. As in the chat list, neither the case of letters counts nor the
+ * marks above and below them: «и» finds «й», «e» finds «é».
+ *
+ * A name that begins with «@» and has no space is a handle, or a whole Matrix
+ * ID: only what stands before its colon is searched, and a leading «@» of the
+ * query is ignored. So pass `@olena`, not `olena`. The text is all there is to
+ * tell a handle by: of a chat called `@team:work` only «team» is searched
+ * here, where the call history, which knows a name from a handle, searches it
+ * all.
+ *
+ * An empty or blank query is no search, and everything answers it.
+ *
+ * Pure: nothing is kept, logged or sent, so the names may be of the phone's
+ * address book.
+ */
+public func spiralNameAnswers(query: String, names: [String]) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_name_answers(
+        FfiConverterString.lower(query),
+        FfiConverterSequenceString.lower(names),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether a person's matches stay after their profile was read; if not, the
+ * app removes them all from its store. Only the homeserver's «not found»
+ * removes one: a read that failed says nothing of the person.
+ */
+public func spiralContactMatchStays(profile: SpiralContactProfileAnswer) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_contact_match_stays(
+        FfiConverterTypeSpiralContactProfileAnswer_lower(profile),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whose profiles to read when the list is shown, given the people of the
+ * matches it holds: each once. After a round it is the outcome's
+ * `check_profiles` instead.
+ */
+public func spiralContactProfilesToCheck(userIds: [String]) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_contact_profiles_to_check(
+        FfiConverterSequenceString.lower(userIds),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether `number` is E.164 as the platform takes it: `+`, then 8 to 15
+ * digits, the first not `0`, and nothing else. It normalises nothing.
+ */
+public func spiralPhoneIsE164(number: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_phone_is_e164(
+        FfiConverterString.lower(number),uniffiCallStatus
+    )
+})
+}
+/**
+ * Why a request to a phone route (`/me/phone`, `/me/phone-link`,
+ * `/contacts/lookup`) failed; none for a success. A 2xx with a body that isn't
+ * ours, a proxy's page or half an answer, is a failure too (`Server`, with no
+ * status). For the requests the app
+ * makes outside a round, such as those of Settings.
+ */
+public func spiralPhoneLookupFailure(answer: SpiralPhoneLookupAnswer) -> SpiralPhoneLookupFailure?  {
+    return try!  FfiConverterOptionTypeSpiralPhoneLookupFailure.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_phone_lookup_failure(
+        FfiConverterTypeSpiralPhoneLookupAnswer_lower(answer),uniffiCallStatus
+    )
+})
+}
+/**
+ * Why this account may not look its contacts up, by the answer to `GET
+ * /me/phone` as it came. For what a screen shows without a round:
+ * `NumberRequired` is «Add your number», with a number that is held too,
+ * `Unavailable` and `NotForThisAccount` hide the feature. No other failure is
+ * ever given: none when it may, and when the answer says nothing of the
+ * account (offline, a server's error), so that what was known stands.
+ */
+public func spiralPhoneLookupRefusal(status: SpiralPhoneLookupAnswer) -> SpiralPhoneLookupFailure?  {
+    return try!  FfiConverterOptionTypeSpiralPhoneLookupFailure.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_phone_lookup_refusal(
+        FfiConverterTypeSpiralPhoneLookupAnswer_lower(status),uniffiCallStatus
+    )
+})
+}
+/**
  * What the room and the device say of the chat's call translation. Off is
  * `is_enabled` false with an empty language. Languages are read trimmed, and
  * a blank one is none: a tool armed with a blank language reads as no tool,
@@ -82618,6 +106343,25 @@ public func spiralCallTranslationRead(roomTools: SpiralRoomTools, agentId: Strin
         FfiConverterTypeSpiralRoomTools_lower(roomTools),
         FfiConverterOptionString.lower(agentId),
         FfiConverterOptionString.lower(listenLanguage),uniffiCallStatus
+    )
+})
+}
+/**
+ * The reason to show beside «my assistant translates» after a store, on the
+ * page and in the call alike. `step`: what the store ended with (`Store`,
+ * `Refused` or `Failed`). `shown`: the reason shown before it. `gesture`: what
+ * it was for. `chat`: `spiral_call_translation_read` of the room read after
+ * it; none when that read failed. A page that opens shows its read's own
+ * `blocked`.
+ */
+public func spiralCallTranslationReason(step: SpiralCallTranslationStep, shown: SpiralCallTranslationBlock?, gesture: SpiralCallTranslationGesture, chat: SpiralCallTranslationTool?) -> SpiralCallTranslationBlock?  {
+    return try!  FfiConverterOptionTypeSpiralCallTranslationBlock.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_call_translation_reason(
+        FfiConverterTypeSpiralCallTranslationStep_lower(step),
+        FfiConverterOptionTypeSpiralCallTranslationBlock.lower(shown),
+        FfiConverterTypeSpiralCallTranslationGesture_lower(gesture),
+        FfiConverterOptionTypeSpiralCallTranslationTool.lower(chat),uniffiCallStatus
     )
 })
 }
@@ -83300,6 +107044,22 @@ public func spiralPostChangeWordingMaxBytes() -> UInt64  {
 })
 }
 /**
+ * Whether `spiral_post_content_json` would refuse `post`, before its
+ * artifact is uploaded: with the same refusal, or none.
+ *
+ * The upload's `file` isn't known yet, so the shortest one a reader fetches
+ * from stands in for it. It therefore never refuses a post that would fit;
+ * one within the last few hundred bytes of the bound passes here and is
+ * refused after the upload.
+ */
+public func spiralPostContentCheck(post: InteractivePostContent)throws   {try rustCallWithError(FfiConverterTypeSpiralPostContentRefusal_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_content_check(
+        FfiConverterTypeInteractivePostContent_lower(post),uniffiCallStatus
+    )
+}
+}
+/**
  * A post's `m.room.message` content as JSON text, carrying `file_json`, the
  * upload's `EncryptedFile`, as its `file` object: the fields the SDK writes
  * for an `InteractivePost`, plus `msgtype` `com.spiral.app` and the post's
@@ -83307,17 +107067,18 @@ public func spiralPostChangeWordingMaxBytes() -> UInt64  {
  * Compact, keys sorted, `/` written `\/`: the same JSON as the iOS
  * client's, whose keys come in no fixed order.
  *
- * `None` when `file_json` is not one JSON object; when the content is not
- * one the SDK reads back as a post (a blank `app_id` or `sha256`, or a
- * `file` without a `url` that is not blank, whatever the post's `url`):
- * what a phone sends is what every reader's SDK reads; and when the text is
- * past `spiral_post_content_max_bytes()` (46,031 bytes), the most content
+ * Refused as `NotAPost` when `file_json` is not one JSON object, and when the
+ * content is not one the SDK reads back as a post (a blank `app_id` or
+ * `sha256`, or a `file` without a `url` that is not blank, whatever the
+ * post's `url`): what a phone sends is what every reader's SDK reads.
+ * Refused as `TooLarge` when the text is past
+ * `spiral_post_content_max_bytes()` (46,031 bytes), the most content
  * that still fits a homeserver's 65,536-byte event once Megolm-encrypted,
  * its envelope and signatures included, in a room with or without
  * encryption alike.
  */
-public func spiralPostContentJson(post: InteractivePostContent, fileJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
+public func spiralPostContentJson(post: InteractivePostContent, fileJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSpiralPostContentRefusal_lift) {
         uniffiCallStatus in
     uniffi_matrix_sdk_ffi_fn_func_spiral_post_content_json(
         FfiConverterTypeInteractivePostContent_lower(post),
@@ -83357,6 +107118,37 @@ public func spiralPostDisplayAspect(aspect: String) -> Double  {
     return try!  FfiConverterDouble.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_matrix_sdk_ffi_fn_func_spiral_post_display_aspect(
+        FfiConverterString.lower(aspect),uniffiCallStatus
+    )
+})
+}
+/**
+ * The post that publishes a draft whose code is a file
+ * (`InteractiveDraftSource::File`), from the bytes it was read from.
+ *
+ * `packed` is what `Client::spiral_post_artifact_fetch` gave for the draft's
+ * file, `claimed_sha256` the draft's `sha256`, `title` and `aspect` the
+ * draft's. The bytes are opened under the claim again, so the app publishes
+ * what was checked, never what it was only shown, and nothing is packed anew:
+ * upload `packed` as it is, and put the upload's file into the post
+ * (`spiral_post_content_json`, or an edit's `spiral_post_edit_content`).
+ *
+ * The post's `body` and `title` are both `title` (the manifest's `app_id` when
+ * `title` is blank), `aspect` as given, `app_id` and `runtime` the manifest's,
+ * `state_channel` `matrix`, `sha256` the container's own, and neither `url`
+ * nor `file_json`.
+ *
+ * Refused as `spiral_post_open` refuses, and as `ManifestUnreadable` for a
+ * manifest no post could be published from (`spiral_post_pack_template`'s
+ * rule: no `app_id`, no `runtime` string, no list of `capabilities`).
+ */
+public func spiralPostFromDraft(packed: Data, claimedSha256: String, title: String, aspect: String)throws  -> InteractivePostContent  {
+    return try  FfiConverterTypeInteractivePostContent_lift(try rustCallWithError(FfiConverterTypeSpiralArtifactRefusal_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_from_draft(
+        FfiConverterData.lower(packed),
+        FfiConverterString.lower(claimedSha256),
+        FfiConverterString.lower(title),
         FfiConverterString.lower(aspect),uniffiCallStatus
     )
 })
@@ -83539,7 +107331,11 @@ public func spiralPostPublishDestination(hereRoomId: String, livePost: SpiralLiv
  * text, sent raw into the DM with the agent: an `m.text` whose `body` is
  * `body` (the app's `screen_room_interactive_post_request_body`), carrying
  * `com.spiral.interactive` `{v: 1, target_room_id, target_room_name,
- * members: [{user_id, name}], language}`.
+ * members: [{user_id, name}], language, source_files: true}`.
+ *
+ * `source_files` tells the backend that this app reads drafts whose code is
+ * an encrypted file (`InteractiveDraftSource::File`); it is always written,
+ * so an app takes these components together with its card for such drafts.
  *
  * `members` go each as given, less this server's agents (the rule
  * `spiral_post_publish_destination` keeps, against `own_user_id`), in
@@ -83613,23 +107409,23 @@ public func spiralPostSeedBodyPrefix() -> String  {
 })
 }
 /**
- * Whether `spiral_post_seed_content` will write this seed, asked before
- * the generation thread's root is sent, so that a seed that can't go
- * leaves no root behind in the DM: `Ok` means it writes it on any root a
- * room can have. Refused when `source` is blank (`NoCode`, checked first)
- * or the seed would be past `spiral_post_content_max_bytes()` (`TooLarge`:
- * it would not fit a homeserver's event once encrypted). The seed is
- * measured on the longest event ID there is, 255 bytes, so a seed close to
- * the bound can be refused here though `spiral_post_seed_content` would
- * write it on a short root.
+ * Whether `spiral_post_seed_content` will write a seed of these words,
+ * asked before its code is uploaded and the generation thread's root sent:
+ * `Ok` means it writes it with any upload's file, on any root a room can
+ * have. Refused as `TooLarge`, never otherwise, when the seed would be past
+ * `spiral_post_content_max_bytes()`: it would not fit a homeserver's event
+ * once encrypted. The seed is measured with the longest event ID there is,
+ * 255 bytes, and the longest file, so one close to the bound can be refused
+ * here though `spiral_post_seed_content` would write it. The code isn't
+ * counted: it isn't in the event, and `spiral_post_seed_pack` refuses what
+ * can't go.
  */
-public func spiralPostSeedCheck(body: String, title: String, aspect: String, source: String, asks: String?)throws   {try rustCallWithError(FfiConverterTypeSpiralSeedRefusal_lift) {
+public func spiralPostSeedCheck(body: String, title: String, aspect: String, asks: String?)throws   {try rustCallWithError(FfiConverterTypeSpiralSeedRefusal_lift) {
         uniffiCallStatus in
     uniffi_matrix_sdk_ffi_fn_func_spiral_post_seed_check(
         FfiConverterString.lower(body),
         FfiConverterString.lower(title),
         FfiConverterString.lower(aspect),
-        FfiConverterString.lower(source),
         FfiConverterOptionString.lower(asks),uniffiCallStatus
     )
 }
@@ -83639,15 +107435,22 @@ public func spiralPostSeedCheck(body: String, title: String, aspect: String, sou
  * content in JSON text: an `m.text` whose `body` is
  * `spiral_post_seed_body_prefix()` then `body`, in the thread and, for
  * clients without threads, a reply to `in_reply_to` (both apps pass the
- * thread root, as iOS does today), carrying `com.spiral.seed` `{title,
- * aspect, source}` and `asks` when given.
+ * thread root), carrying `com.spiral.seed` `{title, aspect, sha256, file}`
+ * and `asks` when given. `sha256` is `spiral_post_seed_pack`'s, `file_json`
+ * what `Client::upload_encrypted_media` gave for its bytes, and
+ * `own_server` the homeserver's server name, as a user ID has it
+ * (`spiral.md`): Spiral doesn't federate, so every reader refuses a file on
+ * another server.
  *
- * `None` when `source`, `thread_root` or `in_reply_to` is blank, and when
- * the text is past `spiral_post_content_max_bytes()`, the most that fits a
- * homeserver's event once encrypted. `spiral_post_seed_check` says both
- * before the thread's root is sent; a seed it passed is not refused here.
+ * `None` when `thread_root` or `in_reply_to` is blank, `sha256` is not a
+ * digest, `file_json` is not an encrypted file on `own_server` or is past
+ * 1,024 bytes (an upload's is about 330), and when the text is past
+ * `spiral_post_content_max_bytes()`, the most that fits a homeserver's event
+ * once encrypted. `spiral_post_seed_check` says the last before the upload
+ * and `spiral_post_seed_file_check` the file's after it: a seed both passed
+ * is written on whatever root the server gave.
  */
-public func spiralPostSeedContent(threadRoot: String, inReplyTo: String, body: String, title: String, aspect: String, source: String, asks: String?) -> String?  {
+public func spiralPostSeedContent(threadRoot: String, inReplyTo: String, body: String, title: String, aspect: String, sha256: String, fileJson: String, ownServer: String, asks: String?) -> String?  {
     return try!  FfiConverterOptionString.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_matrix_sdk_ffi_fn_func_spiral_post_seed_content(
@@ -83656,8 +107459,63 @@ public func spiralPostSeedContent(threadRoot: String, inReplyTo: String, body: S
         FfiConverterString.lower(body),
         FfiConverterString.lower(title),
         FfiConverterString.lower(aspect),
-        FfiConverterString.lower(source),
+        FfiConverterString.lower(sha256),
+        FfiConverterString.lower(fileJson),
+        FfiConverterString.lower(ownServer),
         FfiConverterOptionString.lower(asks),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether `spiral_post_seed_content` takes the `file_json` the upload of a
+ * seed's container gave, on `own_server` (the homeserver's server name):
+ * asked after the upload and before the generation thread's root is sent,
+ * so that a file the seed can't name leaves no root behind. Refused as
+ * `BadFile`, never otherwise.
+ */
+public func spiralPostSeedFileCheck(fileJson: String, ownServer: String)throws   {try rustCallWithError(FfiConverterTypeSpiralSeedRefusal_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_seed_file_check(
+        FfiConverterString.lower(fileJson),
+        FfiConverterString.lower(ownServer),uniffiCallStatus
+    )
+}
+}
+/**
+ * Pack a seed's source into the container the backend opens, the first of
+ * the steps that send a seed:
+ *
+ * 1. `spiral_post_seed_pack`, and `spiral_post_seed_check` for its words;
+ * 2. `Client::upload_encrypted_media` of `packed`;
+ * 3. `spiral_post_seed_file_check` of the `file_json` the upload gave, on the
+ * homeserver's server name;
+ * 4. the thread's root, `spiral_post_request_content`, sent;
+ * 5. the seed, `spiral_post_seed_content` with the root's event ID, `sha256`,
+ * the upload's `file_json` and the same server name, sent.
+ *
+ * What can be refused is refused in 1 and 3, before the root: 1 before
+ * anything leaves the phone, 3 before anything is said in the room. A stop
+ * after 2 leaves an encrypted file nobody names; a root is never sent for a
+ * seed that can't follow it.
+ *
+ * Refused when `source` is blank (`NoCode`, checked first) or past
+ * `spiral_post_seed_source_max_bytes()` (`SourceTooLarge`).
+ */
+public func spiralPostSeedPack(source: String)throws  -> SpiralPackedSeed  {
+    return try  FfiConverterTypeSpiralPackedSeed_lift(try rustCallWithError(FfiConverterTypeSpiralSeedRefusal_lift) {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_seed_pack(
+        FfiConverterString.lower(source),uniffiCallStatus
+    )
+})
+}
+/**
+ * The most a seed's source may weigh, in bytes of UTF-8: 65,536.
+ */
+public func spiralPostSeedSourceMaxBytes() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_matrix_sdk_ffi_fn_func_spiral_post_seed_source_max_bytes(uniffiCallStatus
     )
 })
 }
@@ -83862,6 +107720,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_func_log_event() != 12580) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_func_matrix_room_alias_permalink() != 17020) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_func_matrix_to_room_alias_permalink() != 43825) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -83872,6 +107733,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_func_matrix_to_user_permalink() != 3430) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_matrix_user_permalink() != 5996) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_func_suggested_power_level_for_role() != 18936) {
@@ -83940,6 +107804,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_func_spiral_write_send_bound_s() != 8361) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_opening() != 61754) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_of_content() != 3389) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_func_spiral_catalog_digest_matches() != 9456) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -83952,7 +107822,166 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_func_spiral_catalog_template_title() != 7174) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_empty_chat() != 47064) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_account_kind() != 25186) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_age_check() != 11632) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_agent_center_attach_body() != 15893) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_agent_center_control_body() != 6958) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_agent_center_start_failure() != 5583) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_start_rings() != 63054) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_agent_center_assistants_read() != 57502) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_agent_center_status() != 41395) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_agent_center_translation_action() != 50334) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_agent_state_attribute() != 44630) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_agent_state_parse() != 32863) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_agent_head_status() != 21357) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_agent_live() != 8510) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_agent_pill() != 61175) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_agent_shown() != 1216) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_agents() != 32605) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_assistant_dock() != 35452) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_assistant_owner() != 53627) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_audio_track() != 26241) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_capsule_event_is_stale() != 59955) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_capsule_events() != 49762) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_listening() != 20722) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_listening_channel() != 30719) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_listening_follow() != 49882) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_listening_pick() != 23471) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_media_is_unencrypted() != 59687) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_member_languages() != 28548) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_nothing_to_translate() != 46678) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_party() != 48691) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_pill_agent() != 41519) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_recording_cover() != 28564) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_roster() != 17542) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_spoken_language_event() != 64033) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_track_name() != 47787) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_translation_state() != 1834) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_translation_stops() != 25768) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_user_of_identity() != 28112) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_is_local_agent() != 38973) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_language_base() != 26373) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_language_chip_code() != 35254) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_language_closest() != 22271) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_language_is_same_spoken() != 6302) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_language_resolved() != 44034) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_language_suggested() != 52365) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_voice_languages_parse() != 13766) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_name_answers() != 22743) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_contact_match_stays() != 3613) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_contact_profiles_to_check() != 18318) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_phone_is_e164() != 56906) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_phone_lookup_failure() != 12417) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_phone_lookup_refusal() != 15957) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_translation_read() != 44877) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_call_translation_reason() != 28042) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_func_spiral_others_tool_row() != 62645) {
@@ -84102,7 +108131,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_change_wording_max_bytes() != 62999) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_content_json() != 41809) {
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_content_check() != 5004) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_content_json() != 22223) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_content_max_bytes() != 47906) {
@@ -84112,6 +108144,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_display_aspect() != 147) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_from_draft() != 17985) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_grant() != 50637) {
@@ -84138,7 +108173,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_publish_destination() != 57597) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_request_content() != 43369) {
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_request_content() != 6377) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_request_room_name() != 19664) {
@@ -84150,10 +108185,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_seed_body_prefix() != 22380) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_seed_check() != 40240) {
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_seed_check() != 33369) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_seed_content() != 55229) {
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_seed_content() != 21182) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_seed_file_check() != 22631) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_seed_pack() != 34485) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_seed_source_max_bytes() != 22828) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_func_spiral_post_shell_csp() != 11967) {
@@ -84234,6 +108278,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_client_can_deactivate_account() != 46985) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_check_qr_grant_login_support() != 37820) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_check_qr_login_support() != 9566) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_clear_caches() != 23784) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -84246,7 +108296,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_client_create_room() != 3492) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_client_custom_login_with_jwt() != 58183) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_custom_login_with_jwt() != 49997) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_deactivate_account() != 65060) {
@@ -84258,10 +108308,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_client_device_id() != 2605) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_client_disable_well_known_lookup() != 38090) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_disable_well_known_lookup() != 60091) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_client_discover_rtc_transports() != 38965) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_discover_rtc_transports() != 10355) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_display_name() != 13626) {
@@ -84282,6 +108332,18 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_client_fetch_media_preview_config() != 4594) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_fetch_presence() != 42748) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_fetch_retention_configuration() != 33686) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_get_cached_media_content() != 14083) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_get_cached_media_thumbnail() != 4797) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_get_dm_room() != 35770) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -84297,16 +108359,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_client_get_max_media_upload_size() != 31461) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_client_get_media_content() != 13672) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_get_media_content() != 55500) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_client_get_media_file() != 46613) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_get_media_file() != 33194) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_get_media_preview_display_policy() != 54801) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_client_get_media_thumbnail() != 29416) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_get_media_thumbnail() != 39373) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_get_mutual_rooms() != 61044) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_get_notification_settings() != 23861) {
@@ -84333,9 +108398,6 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_client_get_store_sizes() != 7663) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_client_get_url() != 18890) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_get_url_preview() != 44378) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -84351,22 +108413,28 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_client_homeserver_login_details() != 50528) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_http_client() != 55331) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_ignore_user() != 35445) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_ignored_users() != 60744) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_client_is_livekit_rtc_supported() != 60417) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_is_livekit_rtc_supported() != 40384) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_client_is_login_with_qr_code_supported() != 48668) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_is_mutual_rooms_api_supported() != 18066) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_is_profiles_sliding_sync_extension_supported() != 2146) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_is_report_room_api_supported() != 26132) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_is_report_user_api_supported() != 28240) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_is_room_alias_available() != 16005) {
@@ -84399,7 +108467,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_client_logout() != 12942) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_client_mark_all_rooms_as_read() != 2022) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_mark_all_rooms_as_read() != 58552) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_new_grant_login_with_qr_code_handler() != 23786) {
@@ -84435,6 +108503,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_client_remove_avatar() != 31550) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_report_user() != 41669) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_request_openid_token() != 65329) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -84454,6 +108525,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_resume() != 61108) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_retention_configuration() != 44504) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_room_alias_exists() != 35828) {
@@ -84597,7 +108671,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_client_upload_media() != 27840) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_client_url_for_oauth() != 57377) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_url_for_oauth() != 36282) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_user_id() != 42220) {
@@ -84606,16 +108680,22 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_client_user_id_server_name() != 46746) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_is_login_with_qr_code_supported() != 8824) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_add_recent_emoji() != 6775) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_get_recent_emojis() != 3907) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_client_search_service() != 4417) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_search_service() != 53836) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_upload_encrypted_media() != 16410) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_spiral_call_history() != 2469) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_spiral_newer_access_token() != 27721) {
@@ -84624,7 +108704,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_client_spiral_platform_sync() != 64720) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_client_spiral_post_artifact_fetch() != 8873) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_client_spiral_post_artifact_fetch() != 63155) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_client_get_user_presence() != 13545) {
@@ -84672,9 +108752,6 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_mediafilehandle_persist() != 65270) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_add_root_certificates() != 41491) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_auto_enable_backups() != 3029) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -84696,12 +108773,6 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_disable_automatic_token_refresh() != 24815) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_disable_built_in_root_certificates() != 23450) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_disable_ssl_verification() != 59151) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_disable_well_known_lookup() != 23377) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -84717,10 +108788,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_homeserver_url() != 12248) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_in_memory_store() != 16792) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_http_settings() != 20257) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_proxy() != 37144) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_in_memory_store() != 16792) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_request_config() != 42730) {
@@ -84732,7 +108803,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_server_name() != 50140) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_server_name_from_user_id() != 2715) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_server_name_from_user_id() != 13243) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_server_name_or_homeserver_url() != 27197) {
@@ -84753,13 +108824,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_sqlite_store() != 59413) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_system_is_memory_constrained() != 25170) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_system_is_memory_constrained() != 9454) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_threads_enabled() != 10730) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_user_agent() != 33630) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_clientbuilder_with_search_index_store() != 62704) {
@@ -84777,7 +108845,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_encryption_backup_state_listener() != 47643) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_encryption_create_dehydrated_device() != 40440) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_encryption_create_dehydrated_device() != 36404) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_encryption_curve25519_key() != 31520) {
@@ -84801,7 +108869,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_encryption_enable_recovery() != 48489) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_encryption_export_room_keys() != 16968) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_encryption_has_devices_to_verify_against() != 40096) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_encryption_import_room_keys() != 56192) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_encryption_import_secrets_bundle() != 51946) {
@@ -84837,7 +108911,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_encryption_reset_recovery_key() != 28581) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_encryption_start_dehydrated_devices() != 2412) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_encryption_start_dehydrated_devices() != 10913) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_encryption_stop_dehydrated_devices() != 55485) {
@@ -84856,6 +108930,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_encryption_wait_for_e2ee_initialization_tasks() != 51060) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_encryption_spiral_recover() != 18055) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_encryption_spiral_recover_and_fix_backup() != 46477) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_identityresethandle_auth_type() != 18545) {
@@ -84906,13 +108986,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_timelineevent_timestamp() != 4201) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_httpclient_get_url() != 52748) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_livelocationsobserver_subscribe() != 22247) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_matrixrtcsession_is_joined() != 48644) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_matrixrtcsession_join() != 52558) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_matrixrtcsession_join() != 40515) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_matrixrtcsession_leave() != 28350) {
@@ -85236,6 +109319,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_room_mark_as_read() != 21259) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_matrix_event_permalink() != 28569) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_matrix_permalink() != 33810) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_room_matrix_to_event_permalink() != 63905) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -85311,7 +109400,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_room_send_raw() != 31612) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_room_send_single_receipt() != 44071) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_send_single_receipt() != 58972) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_room_send_state_event_raw() != 50352) {
@@ -85350,10 +109439,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_room_subscribe_to_call_decline_events() != 41573) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_subscribe_to_effective_retention() != 1581) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_room_subscribe_to_identity_status_changes() != 7209) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_room_subscribe_to_knock_requests() != 30200) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_subscribe_to_members_updates() != 43909) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_room_subscribe_to_room_info_updates() != 21243) {
@@ -85422,6 +109517,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_room_send_sticky_delayed_event() != 20506) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_available_image_packs() != 23273) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_room_image_packs() != 17331) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_room_subscribe_to_message_like_events() != 31308) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -85437,7 +109538,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_room_allow_state_types_at_default_level() != 22173) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_latest_move_line() != 65535) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_latest_move_line() != 14292) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_room_ignore_device_trust() != 11524) {
@@ -85449,10 +109550,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_event_observer() != 16088) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_load_or_fetch_event_with_relations() != 10167) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_load_or_fetch_event_with_relations() != 23752) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_room_withdraw_verification() != 37849) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_latest_call() != 3189) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_ring_state() != 44981) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_decline_call() != 63429) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_latest_tools_row_with_event() != 38888) {
@@ -85461,10 +109571,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_tools_redacted_membership() != 37354) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_post_edit_content() != 60866) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_post_edit_check() != 24566) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_post_live_post() != 21817) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_post_edit_content() != 40602) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_room_spiral_post_live_post() != 54419) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_roommembersiterator_len() != 36990) {
@@ -85641,13 +109754,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_searchservice_subscribe_to_results() != 42994) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_sessionverificationcontroller_accept_verification_request() != 63394) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_sessionverificationcontroller_accept_verification_request() != 59486) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_sessionverificationcontroller_acknowledge_verification_request() != 28973) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_sessionverificationcontroller_approve_verification() != 26159) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_sessionverificationcontroller_approve_verification() != 16185) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_sessionverificationcontroller_cancel_verification() != 15915) {
@@ -85662,7 +109775,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_sessionverificationcontroller_request_device_verification() != 1050) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_sessionverificationcontroller_request_user_verification() != 35126) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_sessionverificationcontroller_request_user_verification() != 44213) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_sessionverificationcontroller_sas_cancel_info() != 34680) {
@@ -85671,7 +109784,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_sessionverificationcontroller_set_delegate() != 49952) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_sessionverificationcontroller_start_sas_verification() != 27771) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_sessionverificationcontroller_start_sas_verification() != 21482) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_sessionverificationemoji_description() != 22864) {
@@ -85800,7 +109913,28 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_spiraltokenbucket_take() != 17768) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_spiraleventobserver_subscribe() != 18245) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiraleventobserver_subscribe() != 9196) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcallhistory_delete() != 25526) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcallhistory_deleted_among() != 37897) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcallhistory_subscribe() != 34486) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcallhistory_subscribe_to_unseen_missed() != 19944) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcallhistorysubscription_load_more() != 12950) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcallhistorysubscription_set_on_screen() != 9104) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcallhistorysubscription_set_query() != 36776) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_spiralcatalog_introduction() != 11087) {
@@ -86007,7 +110141,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_spiralplatformsync_feed() != 40492) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_method_spiralplatformsync_retry_now() != 4268) {
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralplatformsync_retry_now() != 3319) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_spiralplatformsync_set_foreground() != 5069) {
@@ -86023,6 +110157,120 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_spiralplatformsync_subscribe_state() != 11316) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_answer() != 39144) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_attach() != 4809) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_clear_error() != 26378) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_disable_translation() != 29809) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_look() != 42881) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_my_language_changed() != 44519) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_overrides() != 20380) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_pocket_pair_changed() != 36586) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_refresh_join_checks() != 27472) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_reload() != 12878) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_remove() != 34657) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_remove_from_chat() != 33789) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_resume() != 31897) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_set_switch() != 47540) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_set_translation() != 52715) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_settle() != 14401) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_snapshot() != 26026) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_stage() != 1579) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_stop() != 36378) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_switch_to_interpreter() != 31138) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_switch_to_talk() != 44906) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_switch_write_out() != 59162) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_translation_block() != 18119) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_try_again() != 43713) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentcenter_undo_chat_translation() != 61910) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralowedends_added() != 8459) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralowedends_adding() != 44987) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralowedends_answered() != 14668) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralowedends_look() != 94) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralowedends_sending() != 10608) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralowedends_sign_out() != 56579) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralowedends_used_again() != 18085) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralowedends_wake() != 60412) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralphonelookupround_answer() != 37390) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralphonelookupround_book() != 17042) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralphonelookupround_book_unreadable() != 10822) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralphonelookupround_start() != 16977) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralphonelookupround_status() != 60689) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_spiralcalltranslationwrite_armed() != 60599) {
@@ -86059,9 +110307,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_sqlitestorebuilder_pool_max_size() != 11712) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_matrix_sdk_ffi_checksum_method_sqlitestorebuilder_system_is_memory_constrained() != 13762) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_syncservice_expire_sessions() != 7864) {
@@ -86103,6 +110348,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_taskhandle_is_finished() != 35721) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_lazytimelineitemprovider_came_in_clear() != 65509) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_lazytimelineitemprovider_contains_only_emojis() != 34117) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -86128,6 +110376,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_sendhandle_try_resend() != 26565) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_timeline_spiral_end_poll() != 39670) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_timeline_spiral_send_poll_response() != 1717) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_timeline_abort_send() != 54321) {
@@ -86158,6 +110412,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_timeline_fetch_members() != 39770) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_timeline_fully_read_event_id() != 508) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_timeline_get_event_timeline_item_by_event_id() != 43047) {
@@ -86217,6 +110474,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_timeline_send_reply() != 37856) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_timeline_send_sticker() != 48023) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_timeline_send_video() != 46403) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -86227,6 +110487,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_timeline_subscribe_to_back_pagination_status() != 61171) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_timeline_subscribe_to_fully_read_event_id() != 62580) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_timeline_toggle_reaction() != 3610) {
@@ -86316,6 +110579,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_constructor_secretsbundlewithuserid_from_str() != 25880) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_constructor_httpcertificate_from_bytes() != 20595) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_constructor_httpclient_from_settings() != 47939) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_constructor_passwordstrengthestimator_new() != 13036) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -86352,7 +110621,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_constructor_spiraltokenbucket_new() != 57670) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_matrix_sdk_ffi_checksum_constructor_spiralcalltranslationwrite_new() != 38432) {
+    if (uniffi_matrix_sdk_ffi_checksum_constructor_spiralagentcenter_new() != 21479) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_constructor_spiralowedends_new() != 57319) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_constructor_spiralphonelookupround_new() != 46279) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_constructor_spiralcalltranslationwrite_new() != 51955) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_constructor_sqlitestorebuilder_new() != 54572) {
@@ -86454,6 +110732,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_calldeclinelistener_call() != 13036) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_effectiveretentionlistener_call() != 44051) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_identitystatuschangelistener_call() != 45143) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -86461,6 +110742,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_roominfolistener_call() != 26634) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_roommembersupdateslistener_on_update() != 10141) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_matrix_sdk_ffi_checksum_method_roomstateeventslistener_on_update() != 57215) {
@@ -86538,6 +110822,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_spiraleventlistener_on_events() != 30653) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralcallhistorylistener_on_update() != 56677) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_matrix_sdk_ffi_checksum_method_spiralmissedcallslistener_on_update() != 50521) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_spiralagentsanswerwriter_write() != 33894) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -86574,6 +110864,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_matrix_sdk_ffi_checksum_method_synclistenerv2_on_update() != 8562) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_matrix_sdk_ffi_checksum_method_fullyreadeventidlistener_on_update() != 2105) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_matrix_sdk_ffi_checksum_method_paginationstatuslistener_on_update() != 28733) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -86602,7 +110895,9 @@ private let initializationResult: InitializationResult = {
     uniffiCallbackInitClientSessionDelegate()
     uniffiCallbackInitDehydratedDeviceEventListener()
     uniffiCallbackInitDuplicateKeyUploadErrorListener()
+    uniffiCallbackInitEffectiveRetentionListener()
     uniffiCallbackInitEnableRecoveryProgressListener()
+    uniffiCallbackInitFullyReadEventIdListener()
     uniffiCallbackInitGeneratedQrLoginProgressListener()
     uniffiCallbackInitGrantGeneratedQrLoginProgressListener()
     uniffiCallbackInitGrantQrLoginProgressListener()
@@ -86626,6 +110921,7 @@ private let initializationResult: InitializationResult = {
     uniffiCallbackInitRoomListLoadingStateListener()
     uniffiCallbackInitRoomListServiceStateListener()
     uniffiCallbackInitRoomListServiceSyncIndicatorListener()
+    uniffiCallbackInitRoomMembersUpdatesListener()
     uniffiCallbackInitRoomMessageLikeEventsListener()
     uniffiCallbackInitRoomStateEventsListener()
     uniffiCallbackInitSearchServicePaginationStateListener()
@@ -86641,10 +110937,12 @@ private let initializationResult: InitializationResult = {
     uniffiCallbackInitSpaceServiceSpaceFiltersListener()
     uniffiCallbackInitSpiralAgentsAnswerWriter()
     uniffiCallbackInitSpiralAgentsListener()
+    uniffiCallbackInitSpiralCallHistoryListener()
     uniffiCallbackInitSpiralConsentWriter()
     uniffiCallbackInitSpiralEventListener()
     uniffiCallbackInitSpiralFeedListAnswerer()
     uniffiCallbackInitSpiralFeedListener()
+    uniffiCallbackInitSpiralMissedCallsListener()
     uniffiCallbackInitSpiralOwnEditWriter()
     uniffiCallbackInitSpiralOwnWriteWriter()
     uniffiCallbackInitSpiralPlatformEffects()
